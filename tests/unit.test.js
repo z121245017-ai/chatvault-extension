@@ -239,7 +239,7 @@ test("Markdown exporter: reasoning/frontmatter toggles, status footer and JSON c
   assert.match(mdFull, /message_count: 2/);
   assert.match(mdFull, /<details>\n<summary>Reasoning<\/summary>\n\nStep 1: verify math\.\n\n<\/details>/);
   assert.doesNotMatch(mdFull, /ChatVault 提示/);
-  assert.match(mdFull, /由 ChatVault 1\.2\.0 导出 · 完整 · 2 条消息/);
+  assert.ok(mdFull.includes(`由 ChatVault ${require("../manifest.json").version} 导出 · 完整 · 2 条消息`));
 
   const mdStripped = exporter.formatConversationMarkdown(sample, { includeFrontmatter: false, includeReasoning: false });
   assert.doesNotMatch(mdStripped, /^---/);
@@ -484,7 +484,7 @@ test("Static audit: DeepSeek-only manifest, CSP and zero network calls", () => {
   const rootDir = path.resolve(__dirname, "..");
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.2.0");
+  assert.equal(manifest.version, "1.2.1");
   assert.ok(manifest.name.length <= 75, `Name length ${manifest.name.length} must be <= 75`);
   assert.ok(manifest.description.length <= 132, `Description length ${manifest.description.length} must be <= 132`);
   assert.match(manifest.name, /DeepSeek/);
@@ -591,6 +591,46 @@ test("ranked and nested lists preserve child order, numbering and inline backtic
   const [m]=extractor.extractConversation(doc,{url:"https://chat.deepseek.com/share/example"}).messages;
   assert.match(m.content,/12\. 前\n\n    - 子\n\n    后/);
   assert.match(m.content,/17\. ``` `a`` ```/);
+});
+
+test("quoted and listed code keeps whitespace-only lines and literal thought tags", () => {
+  const {doc, el} = createMockDom();
+  const lines = ["v = 1  ", "  ", "", "", "<think>code</think>", "  end"];
+  const code = () => el("pre", {}, [el("code", {class:"language-xml"}, [lines.join("\n") + "\n"])]);
+  const list = child => el("ul", {}, [el("li", {}, [child])]);
+  const quote = child => el("blockquote", {}, [child]);
+  const numbered = child => el("ol", {start:"12"}, [el("li", {}, [child])]);
+  const variants = [
+    [quote(code()), "> ", "> ", ">"],
+    [list(code()), "- ", "  ", ""],
+    [numbered(list(code())), "12. - ", "      ", ""],
+    [quote(numbered(code())), "> 12. ", ">     ", ">"]
+  ];
+  for (const [node] of variants) doc.body.appendChild(el("div", {"data-role":"assistant"}, [node]));
+  const conv = extractor.extractConversation(doc, {url:"https://chat.deepseek.com/share/nested"});
+  assert.equal(conv.messages.length, variants.length);
+  const noThought = JSON.parse(exporter.formatConversationJson(conv, {includeReasoning:false}));
+  for (const [i, [, first, continued, blank]] of variants.entries()) {
+    const expected = [first+"```xml", ...lines.map(line => line ? continued+line : blank), continued+"```"].join("\n");
+    assert.equal(conv.messages[i].content, expected);
+    assert.equal(conv.messages[i].reasoning, "");
+    assert.equal(noThought.messages[i].content, expected);
+    assert.ok(exporter.formatConversationMarkdown(conv, {includeReasoning:false}).includes(expected));
+  }
+});
+
+test("a quote or list fence cannot hide the real reasoning block after its container", () => {
+  for (const fence of ["```", "~~~~"]) {
+    for (const [opening, indent] of [["> ", "> "], ["- ", "  "], ["> 12. ", ">     "]]) {
+      const start = opening + fence + "xml\n" + indent + "<think>inside</think>";
+      for (const body of [start, start + "\n" + indent + fence]) {
+        const reasoning = [];
+        const content = extractor.splitLiteralThinkTags(body + "\n<think>outside</think>\nanswer", reasoning);
+        assert.deepEqual(reasoning, ["outside"]);
+        assert.ok(content.includes("<think>inside</think>") && content.endsWith("answer"));
+      }
+    }
+  }
 });
 
 test("mixed role rows, standalone fragments and nested markup count each turn once", () => {

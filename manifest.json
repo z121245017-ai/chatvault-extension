@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "ChatVault - DeepSeek 对话导出 Markdown",
   "short_name": "ChatVault",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "把 DeepSeek 对话导出为 Markdown，保留思考过程、公式和代码块。导出前显示读取条数与完整性，不完整会明确标注。本地运行，不上传数据。",
   "icons": {
     "16": "icons/icon16.png",

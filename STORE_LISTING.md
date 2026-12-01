@@ -1,6 +1,6 @@
-# Chrome Web Store Listing — ChatVault 1.2.0
+# Chrome Web Store Listing — ChatVault 1.2.1
 
-> 范围说明：1.2.0 只支持 DeepSeek（`https://chat.deepseek.com/*`）导出 Markdown / JSON。不含打印 / PDF，不支持其它平台。
+> 范围说明：1.2.1 只支持 DeepSeek（`https://chat.deepseek.com/*`）导出 Markdown / JSON。不含打印 / PDF，不支持其它平台。
 
 ## Extension Name（34 / 75）
 `ChatVault - DeepSeek 对话导出 Markdown`

@@ -414,7 +414,7 @@
       if (!inner) return "";
       const quoted = inner
         .split("\n")
-        .map((line) => (line.trim() ? `> ${line}` : ">"))
+        .map((line) => (line ? `> ${line}` : ">"))
         .join("\n");
       return `\n\n${quoted}\n\n`;
     }
@@ -576,7 +576,7 @@
     return { messages, reasons: [...reasons] };
   }
 
-  const EXTRACTOR_VERSION = "1.2.0";
+  const EXTRACTOR_VERSION = "1.2.1";
   const SUPPORTED_PLATFORMS = new Set(["deepseek"]);
 
   function isSupportedPlatform(platform) {

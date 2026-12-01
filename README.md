@@ -1,6 +1,6 @@
 # ChatVault — DeepSeek 对话导出 Markdown
 
-1.2.0 只支持 DeepSeek（`https://chat.deepseek.com/*`），导出 Markdown / JSON。不含打印 / PDF。
+1.2.1 只支持 DeepSeek（`https://chat.deepseek.com/*`），导出 Markdown / JSON。不含打印 / PDF。
 
 ## 核心承诺：读到哪儿，就承诺到哪儿
 
@@ -24,8 +24,8 @@ node --test tests/unit.test.js
 # 真实 Chromium 加载扩展的端到端测试（需要 playwright）
 bash scripts/sync-demo.sh
 bash scripts/package.sh
-node tests/e2e.spec.mjs dist/chatvault-extension-v1.2.0.zip
-node tests/release-journey.cjs dist/chatvault-extension-v1.2.0.zip
+node tests/e2e.spec.mjs dist/chatvault-extension-v1.2.1.zip
+node tests/release-journey.cjs dist/chatvault-extension-v1.2.1.zip
 ```
 
 ## License

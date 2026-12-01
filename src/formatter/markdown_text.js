@@ -4,6 +4,32 @@
 })(globalThis, function () {
   "use strict";
 
+  const fencePrefix = /^[ \t]*(?:>[ \t]*|(?:[-+*]|\d{1,9}[.)])[ \t]+)*$/;
+
+  function endOfFence(text, from, run, prefix) {
+    const delimiter = run[0] + "{" + run.length + ",}[ \\t]*";
+    if (!prefix.trim()) {
+      const close = new RegExp("^[ \\t]*" + delimiter + "$", "gm");
+      close.lastIndex = from;
+      return close.exec(text) ? close.lastIndex : text.length;
+    }
+    // The list marker becomes indentation on continuation lines; quote markers remain.
+    const continuation = prefix.split(">").map(part =>
+      part.trim() ? "[ \\t]{" + part.length + ",}" : "[ \\t]*"
+    ).join(">");
+    const scope = new RegExp("^" + continuation);
+    const close = new RegExp("^" + continuation + delimiter + "$");
+    for (let start = from; start < text.length;) {
+      const newline = text.indexOf("\n", start);
+      const end = newline < 0 ? text.length : newline;
+      const line = text.slice(start, end);
+      if (close.test(line)) return end;
+      if (!scope.test(line) && /[^ \t>]/.test(line)) return start;
+      start = end + 1;
+    }
+    return text.length;
+  }
+
   // Only prose may be normalized or interpreted as a legacy reasoning marker.
   function codeRanges(text) {
     const ranges = [];
@@ -13,15 +39,14 @@
       const run = hit[0];
       const start = hit.index;
       const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+      const prefix = text.slice(lineStart, start);
       const endOfLine = text.indexOf("\n", tokens.lastIndex);
       const line = text.slice(tokens.lastIndex, endOfLine < 0 ? text.length : endOfLine);
-      const block = run.length >= 3 && /^[ \t]*$/.test(text.slice(lineStart, start)) &&
+      const block = run.length >= 3 && fencePrefix.test(prefix) &&
         (run[0] === "~" || !line.includes("`"));
       let end;
       if (block) {
-        const close = new RegExp("^[ \\t]*" + run[0] + "{" + run.length + ",}[ \\t]*(?=\\n|$)", "gm");
-        close.lastIndex = endOfLine < 0 ? text.length : endOfLine + 1;
-        end = close.exec(text) ? close.lastIndex : text.length;
+        end = endOfFence(text, endOfLine < 0 ? text.length : endOfLine + 1, run, prefix);
       } else if (run[0] === "`") {
         const close = new RegExp("(?<!`)`{" + run.length + "}(?!`)", "g");
         close.lastIndex = tokens.lastIndex;

@@ -7,7 +7,7 @@
 })(typeof globalThis !== "undefined" ? globalThis : this, function (textTools) {
   "use strict";
 
-  const EXPORTER_VERSION = "1.2.0";
+  const EXPORTER_VERSION = "1.2.1";
 
   const STATUS_LABELS = {
     complete: "完整",
