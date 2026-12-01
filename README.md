@@ -1,6 +1,6 @@
 # ChatVault — DeepSeek 对话导出 Markdown
 
-1.1.0 只支持 DeepSeek（`https://chat.deepseek.com/*`），导出 Markdown / JSON。不含打印 / PDF。
+1.2.0 只支持 DeepSeek（`https://chat.deepseek.com/*`），导出 Markdown / JSON。不含打印 / PDF。
 
 ## 核心承诺：读到哪儿，就承诺到哪儿
 
@@ -12,6 +12,7 @@
 
 ## 安全与隐私
 
+- 校验覆盖当前打开的分享范围或对话分支。切换对话会清除旧结果，关闭弹窗会中止滚动并恢复阅读位置。
 - 内容脚本只在 `https://chat.deepseek.com/*` 运行；弹窗按需注入前也会先校验当前标签页域名。
 - 扩展页面 CSP：`script-src 'self'; object-src 'none'; connect-src 'none';`
 - 权限：`activeTab`、`scripting`、`storage`。对话内容不写入浏览器存储。
@@ -21,7 +22,10 @@
 ```bash
 node --test tests/unit.test.js
 # 真实 Chromium 加载扩展的端到端测试（需要 playwright）
-node tests/e2e.spec.mjs
+bash scripts/sync-demo.sh
+bash scripts/package.sh
+node tests/e2e.spec.mjs dist/chatvault-extension-v1.2.0.zip
+node tests/release-journey.cjs dist/chatvault-extension-v1.2.0.zip
 ```
 
 ## License

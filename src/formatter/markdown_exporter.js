@@ -1,13 +1,13 @@
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("./markdown_text.js"));
   } else {
-    root.ChatVaultExporter = factory();
+    root.ChatVaultExporter = factory(root.ChatVaultText);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (textTools) {
   "use strict";
 
-  const EXPORTER_VERSION = "1.1.0";
+  const EXPORTER_VERSION = "1.2.0";
 
   const STATUS_LABELS = {
     complete: "完整",
@@ -30,10 +30,17 @@
   }
 
   function stripThinkTags(text) {
-    return String(text || "")
-      .replace(/<think>[\s\S]*?<\/think>/gi, "")
-      .replace(/\n{3,}/g, "\n\n")
-      .trim();
+    return textTools.splitLiteralThinkTags(text);
+  }
+
+  function messageBody(msg, includeReasoning) {
+    const body = String(msg.content || "");
+    return includeReasoning || msg.role === "user" ? body : stripThinkTags(body);
+  }
+
+  function messagePreview(msg, includeReasoning, max) {
+    const body = messageBody(msg, includeReasoning);
+    return preview(body || (includeReasoning ? msg.reasoning : ""), max);
   }
 
   function preview(text, max) {
@@ -53,7 +60,7 @@
     };
   }
 
-  function formatFrontmatter(conversation) {
+  function formatFrontmatter(conversation, options = {}) {
     const messages = Array.isArray(conversation.messages) ? conversation.messages : [];
     const first = messages[0];
     const last = messages[messages.length - 1];
@@ -75,8 +82,8 @@
       lines.push("export_notes:");
       for (const r of c.reasons) lines.push(`  - ${yamlString(r)}`);
     }
-    if (first) lines.push(`first_message_preview: ${yamlString(preview(first.content || first.reasoning, 60))}`);
-    if (last) lines.push(`last_message_preview: ${yamlString(preview(last.content || last.reasoning, 60))}`);
+    if (first) lines.push(`first_message_preview: ${yamlString(messagePreview(first, options.includeReasoning !== false, 60))}`);
+    if (last) lines.push(`last_message_preview: ${yamlString(messagePreview(last, options.includeReasoning !== false, 60))}`);
     lines.push(`exporter: ${yamlString(`ChatVault ${EXPORTER_VERSION}`)}`);
     lines.push("tags:", `  - ${yamlString("ai-chat")}`, `  - ${yamlString(platform)}`, "---", "");
     return lines.join("\n");
@@ -105,7 +112,7 @@
 
     const lines = [];
     if (includeFrontmatter) {
-      lines.push(formatFrontmatter(conv));
+      lines.push(formatFrontmatter(conv, opts));
     }
 
     lines.push(`# ${conv.title || "AI Conversation"}`);
@@ -134,7 +141,7 @@
         lines.push("");
       }
 
-      const body = includeReasoning ? String(msg.content || "").trim() : stripThinkTags(msg.content);
+      const body = messageBody(msg, includeReasoning);
       if (body) {
         lines.push(body);
         lines.push("");
@@ -145,7 +152,7 @@
     lines.push("");
     lines.push(statusFooter(conv));
 
-    return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim() + "\n";
+    return lines.join("\n") + "\n";
   }
 
   function formatConversationJson(conversation, options) {
@@ -158,7 +165,7 @@
       const item = {
         index: m.index || idx + 1,
         role: m.role,
-        content: includeReasoning ? String(m.content || "") : stripThinkTags(m.content)
+        content: messageBody(m, includeReasoning)
       };
       if (includeReasoning && m.reasoning) {
         item.reasoning = m.reasoning;
@@ -191,12 +198,12 @@
   }
 
   function buildSafeFilename(title, platform, ext) {
-    const clean = String(title || "chat-export")
-      .replace(/[\\/:*?"<>|]+/g, "-")
+    const name = String(title || "chat-export")
+      .replace(/[\u0000-\u001f\u007f\\/:*?"<>|]+/g, "-")
       .replace(/\s+/g, "-")
       .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 64);
+      .replace(/^[-.]+|[-.]+$/g, "");
+    const clean = Array.from(name).slice(0, 56).join("").replace(/[.-]+$/, "");
     const prefix = platform && platform !== "generic" ? `${platform}-` : "";
     return `${prefix}${clean || "chat-export"}.${ext}`;
   }
@@ -206,6 +213,7 @@
     STATUS_LABELS,
     yamlString,
     formatFrontmatter,
+    messagePreview,
     formatConversationMarkdown,
     formatConversationJson,
     buildSafeFilename,

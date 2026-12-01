@@ -21,6 +21,10 @@
 
   let currentConversation = null;
   let readToken = 0;
+  let boundTab = null;
+  let activeRead = null;
+  const bundleFiles = ["src/formatter/markdown_text.js", "src/extractor/chat_extractor.js", "content.js"];
+  const pageKey = url => String(url || "").split("#")[0];
 
   const $ = (id) => document.getElementById(id);
   const els = {
@@ -111,12 +115,6 @@
     };
   }
 
-  function preview(text, max) {
-    const flat = String(text || "").replace(/\s+/g, " ").trim();
-    if (!flat) return "-";
-    return flat.length > max ? `${flat.slice(0, max)}…` : flat;
-  }
-
   function statusOf(conv) {
     return (conv && conv.completeness && conv.completeness.status) || "pending";
   }
@@ -147,10 +145,12 @@
     els.statReasoning.textContent = `${messages.filter((m) => m.reasoning).length} 思考块`;
     els.rangeSource.textContent = sourceText || (conv && conv.url) || "-";
     els.rangeSource.title = els.rangeSource.textContent;
+    const includeReasoning = els.toggleReasoning.checked;
+    const excerpt = msg => globalThis.ChatVaultExporter.messagePreview(msg, includeReasoning, 40) || "（本条无正文）";
     const first = messages[0];
     const last = messages[messages.length - 1];
-    els.rangeFirst.textContent = first ? `${first.role === "user" ? "用户" : "助手"}：${preview(first.content || first.reasoning, 40)}` : "-";
-    els.rangeLast.textContent = last ? `${last.role === "user" ? "用户" : "助手"}：${preview(last.content || last.reasoning, 40)}` : "-";
+    els.rangeFirst.textContent = first ? `${first.role === "user" ? "用户" : "助手"}：${excerpt(first)}` : "-";
+    els.rangeLast.textContent = last ? `${last.role === "user" ? "用户" : "助手"}：${excerpt(last)}` : "-";
 
     els.rangeReasons.innerHTML = "";
     if (reasons.length) {
@@ -222,7 +222,7 @@
   function isSupportedUrl(url) {
     try {
       const u = new URL(url);
-      return u.protocol === "https:" && u.hostname === SUPPORTED_HOST;
+      return u.origin === "https://" + SUPPORTED_HOST;
     } catch (_e) {
       return false;
     }
@@ -237,49 +237,78 @@
     }
   }
 
-  async function extractFromActiveTab() {
-    const token = ++readToken;
-    // Never keep a previous conversation around while reading a new one.
+  function invalidate() {
+    readToken++;
+    if (activeRead) activeRead.cancel();
+    activeRead = null;
+    boundTab = null;
     currentConversation = null;
     setExportEnabled(false);
+  }
+
+  function changedSource() {
+    invalidate();
+    renderEmpty("not_found", "来源页面已切换", "点「重新读取」检查当前对话。");
+    showStatus("原对话预览已清除。", false);
+  }
+
+  function readOnPort(tab, scrollCollect) {
+    const port = chrome.tabs.connect(tab.id, { name: "chatvault-read", frameId: 0 });
+    return new Promise((resolve, reject) => {
+      const cancel = () => { port.disconnect(); reject(new Error("读取已取消")); };
+      activeRead = { cancel };
+      port.onDisconnect.addListener(() => {
+        const error = chrome.runtime.lastError;
+        reject(new Error(error?.message || "与页面的连接已关闭"));
+      });
+      port.onMessage.addListener(response => {
+        if (typeof response.progress === "number") {
+          els.statMessages.textContent = "已核对 " + response.progress + " 条";
+          return;
+        }
+        resolve(response);
+        port.disconnect();
+      });
+      port.postMessage({ type: "CHATVAULT_EXTRACT", scrollCollect, url: tab.url });
+    });
+  }
+
+  async function extractFromActiveTab() {
+    invalidate();
+    const token = readToken;
     hideStatus();
-
-    if (typeof chrome === "undefined" || !chrome.tabs || !chrome.tabs.query) {
-      renderEmpty("not_found", "当前不在扩展环境", "请在 Chrome 中打开 DeepSeek 对话页后使用。也可以点「载入示例」查看导出效果。");
-      return;
-    }
-
-    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-    const tab = tabs && tabs[0];
-    if (!tab || !tab.id || !isSupportedUrl(tab.url || "")) {
-      renderEmpty(
-        "unsupported",
-        "请打开 DeepSeek 对话页",
-        "ChatVault 目前只支持 DeepSeek（chat.deepseek.com）。"
-      );
-      showStatus("请打开 chat.deepseek.com 的对话页，再点「重新读取」。", false);
-      return;
-    }
-
     const scrollCollect = els.toggleScrollCollect.checked;
-    renderEmpty("pending", "正在读取…", scrollCollect ? "正在从顶部逐屏滚动核对，长对话需要几秒，请不要切换标签页。" : "正在读取当前已加载的消息…");
-    const payload = { type: "CHATVAULT_EXTRACT", scrollCollect };
-
+    renderEmpty("pending", "正在读取…", scrollCollect ? "正在核对对话开头和末尾。关闭弹窗可结束本次读取。" : "正在读取当前已加载的消息…");
+    if (!globalThis.chrome?.tabs?.query) {
+      renderEmpty("not_found", "当前不在扩展环境", "请在 Chrome 中打开 DeepSeek 对话页后使用。");
+      return;
+    }
     try {
-      let resp = await sendMessageToTab(tab.id, payload).catch(() => null);
-      if (!resp && chrome.scripting && chrome.scripting.executeScript) {
-        // Host already verified above; inject only into the DeepSeek tab.
-        await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ["src/extractor/chat_extractor.js", "src/formatter/markdown_exporter.js", "content.js"]
-        });
-        resp = await sendMessageToTab(tab.id, payload);
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (token !== readToken) return;
+      const ping = tab?.id && (!tab.url || isSupportedUrl(tab.url)) ?
+        await sendMessageToTab(tab.id, { type: "CHATVAULT_PING" }).catch(() => null) : null;
+      if (token !== readToken) return;
+      const url = tab?.url || ping?.url;
+      if (!tab?.id || !isSupportedUrl(url)) {
+        renderEmpty("unsupported", "请打开 DeepSeek 对话页", "打开 chat.deepseek.com 的对话或分享页后，点「重新读取」。");
+        return;
       }
+      boundTab = { id: tab.id, windowId: tab.windowId, url: pageKey(url) };
+      if (ping?.version !== globalThis.ChatVaultExporter.EXPORTER_VERSION) {
+        const live = await chrome.tabs.get(tab.id);
+        if (token !== readToken) return;
+        if (!isSupportedUrl(live.url) || pageKey(live.url) !== boundTab.url) { changedSource(); return; }
+        await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: bundleFiles });
+      }
+      if (token !== readToken) return;
+      const resp = await readOnPort({ id: tab.id, url }, scrollCollect);
       if (token !== readToken) return;
       if (!resp || !resp.ok || !resp.conversation) {
         throw new Error((resp && resp.error) || "页面没有返回结果");
       }
       const conv = resp.conversation;
+      if (pageKey(conv.url) !== boundTab.url) { changedSource(); return; }
       const status = statusOf(conv);
       if (status === "not_found" || !conv.messages.length) {
         renderEmpty("not_found", "未找到对话", "这个页面里没有找到 DeepSeek 对话内容。如果是已过期或无效的分享页，请打开有效的对话后点「重新读取」。");
@@ -298,7 +327,26 @@
       if (token !== readToken) return;
       renderEmpty("not_found", "读取失败", "读取失败，未生成任何导出内容。请刷新 DeepSeek 页面后点「重新读取」。");
       showStatus(`读取失败：${err.message}`, false);
+    } finally {
+      if (token === readToken) activeRead = null;
     }
+  }
+
+  async function exportSource() {
+    const conv = currentConversation;
+    const source = boundTab;
+    if (!source || !canExport(conv)) return null;
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (conv !== currentConversation || source !== boundTab) return null;
+      if (tab?.id === source.id) {
+        const ping = await sendMessageToTab(tab.id, { type: "CHATVAULT_PING" });
+        if (conv !== currentConversation || source !== boundTab) return null;
+        if (pageKey(ping?.url) === source.url && (!tab.url || pageKey(tab.url) === source.url)) return conv;
+      }
+    } catch (_) { /* A closed or inaccessible tab has no verifiable source. */ }
+    if (source === boundTab) changedSource();
+    return null;
   }
 
   function exportSummary(conv) {
@@ -307,6 +355,9 @@
   }
 
   async function init() {
+    // v1.0 used this disposable print handoff. Remove it without reading conversation data.
+    const cleanup = globalThis.chrome?.storage?.local?.remove ?
+      chrome.storage.local.remove("chatvault_print_payload").then(() => true, () => false) : Promise.resolve(true);
     const saved = await storageGet({
       [STORAGE_KEYS.includeFrontmatter]: true,
       [STORAGE_KEYS.includeReasoning]: true,
@@ -319,7 +370,12 @@
     els.toggleScrollCollect.checked = saved[STORAGE_KEYS.scrollCollect] !== false;
     applyCoffeeSupportedUI(Boolean(saved[STORAGE_KEYS.coffeeSupported]));
 
+    const renderSample = () => {
+      if (!$("samplePreview").hidden) $("samplePreview").textContent = globalThis.ChatVaultExporter.formatConversationMarkdown(
+        { ...globalThis.ChatVaultSample, completeness: { status: "sample", reasons: [] } }, getExportOptions());
+    };
     const rerender = () => {
+      renderSample();
       if (currentConversation && currentConversation.messages.length) {
         renderState(currentConversation, els.rangeSource.textContent);
       }
@@ -334,29 +390,30 @@
     });
     els.toggleScrollCollect.addEventListener("change", () => {
       storageSet({ [STORAGE_KEYS.scrollCollect]: els.toggleScrollCollect.checked });
+      extractFromActiveTab();
     });
 
-    els.btnExportMd.addEventListener("click", () => {
-      const conv = currentConversation;
-      if (!canExport(conv)) return;
+    els.btnExportMd.addEventListener("click", async () => {
+      const conv = await exportSource();
+      if (!conv) return;
       const md = globalThis.ChatVaultExporter.formatConversationMarkdown(conv, getExportOptions());
       const filename = globalThis.ChatVaultExporter.buildSafeFilename(conv.title, conv.platform, "md");
       downloadTextFile(filename, md, "text/markdown;charset=utf-8");
-      showStatus(`已导出 ${filename}（${exportSummary(conv)}）`, statusOf(conv) === "complete");
+      showStatus(`已发起下载 ${filename}（${exportSummary(conv)}）`, statusOf(conv) === "complete");
     });
 
-    els.btnExportJson.addEventListener("click", () => {
-      const conv = currentConversation;
-      if (!canExport(conv)) return;
+    els.btnExportJson.addEventListener("click", async () => {
+      const conv = await exportSource();
+      if (!conv) return;
       const jsonText = globalThis.ChatVaultExporter.formatConversationJson(conv, getExportOptions());
       const filename = globalThis.ChatVaultExporter.buildSafeFilename(conv.title, conv.platform, "json");
       downloadTextFile(filename, jsonText, "application/json;charset=utf-8");
-      showStatus(`已导出 ${filename}（${exportSummary(conv)}）`, statusOf(conv) === "complete");
+      showStatus(`已发起下载 ${filename}（${exportSummary(conv)}）`, statusOf(conv) === "complete");
     });
 
     els.btnCopyMd.addEventListener("click", async () => {
-      const conv = currentConversation;
-      if (!canExport(conv)) return;
+      const conv = await exportSource();
+      if (!conv) return;
       const md = globalThis.ChatVaultExporter.formatConversationMarkdown(conv, getExportOptions());
       try {
         await navigator.clipboard.writeText(md);
@@ -368,10 +425,24 @@
 
     els.btnRefreshPage.addEventListener("click", extractFromActiveTab);
     els.btnLoadSample.addEventListener("click", () => {
-      readToken += 1;
-      const sample = { ...globalThis.ChatVaultSample, completeness: { status: "sample", reasons: [] } };
-      renderState(sample, "内置示例（不可导出）");
-      showStatus("这是内置示例，仅用于查看导出效果，不能导出。", true);
+      const sample = $("samplePreview");
+      sample.hidden = !sample.hidden;
+      els.btnLoadSample.setAttribute("aria-expanded", String(!sample.hidden));
+      els.btnLoadSample.textContent = sample.hidden ? "查看示例" : "收起示例";
+      renderSample();
+    });
+    globalThis.chrome?.tabs?.onUpdated?.addListener((id, change) => {
+      if (id === boundTab?.id && (change.status === "loading" || (change.url && pageKey(change.url) !== boundTab.url))) changedSource();
+    });
+    globalThis.chrome?.tabs?.onActivated?.addListener(info => {
+      if (boundTab && info.windowId === boundTab.windowId && info.tabId !== boundTab.id) changedSource();
+    });
+    window.addEventListener("pagehide", invalidate);
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !els.coffeeModal.classList.contains("is-hidden")) {
+        event.preventDefault();
+        closeCoffeeModal();
+      }
     });
 
     els.btnOpenCoffeeTop.addEventListener("click", openCoffeeModal);
@@ -383,13 +454,14 @@
       if (e.target === els.coffeeModal) closeCoffeeModal();
     });
     els.btnCoffeeSupported.addEventListener("click", async () => {
-      await storageSet({ [STORAGE_KEYS.coffeeSupported]: true });
+      if (!await storageSet({ [STORAGE_KEYS.coffeeSupported]: true })) { showStatus("支持状态未能保存，请重试。", false); return; }
       applyCoffeeSupportedUI(true);
       closeCoffeeModal();
       showStatus("感谢请作者喝咖啡！", true);
     });
 
     await extractFromActiveTab();
+    if (!await cleanup) showStatus("旧版打印临时缓存未能清理，重新打开扩展会重试。", false);
   }
 
   document.addEventListener("DOMContentLoaded", init);

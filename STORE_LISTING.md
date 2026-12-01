@@ -1,6 +1,6 @@
-# Chrome Web Store Listing — ChatVault 1.1.0
+# Chrome Web Store Listing — ChatVault 1.2.0
 
-> 范围说明：1.1.0 只支持 DeepSeek（`https://chat.deepseek.com/*`）导出 Markdown / JSON。不含打印 / PDF，不支持其它平台。
+> 范围说明：1.2.0 只支持 DeepSeek（`https://chat.deepseek.com/*`）导出 Markdown / JSON。不含打印 / PDF，不支持其它平台。
 
 ## Extension Name（34 / 75）
 `ChatVault - DeepSeek 对话导出 Markdown`
@@ -9,7 +9,7 @@
 `把 DeepSeek 对话导出为 Markdown，保留思考过程、公式和代码块。导出前显示读取条数与完整性，不完整会明确标注。本地运行，不上传数据。`
 
 ## Short Description（EN, reference）
-`Export DeepSeek chats to Markdown with reasoning, formulas and code blocks. Shows message count and completeness before export; partial reads are labeled. Runs locally.`
+`Save DeepSeek chats as Markdown or JSON. Keep code, formulas and optional reasoning. See which messages were captured. Runs locally.`
 
 ## Detailed Description（中文）
 
@@ -17,6 +17,7 @@ ChatVault 把 DeepSeek 网页版的对话保存成 Markdown 文件，方便放�
 
 **读到哪儿，就承诺到哪儿**
 - 导出前先显示：来源页面、读取到的条数、首条和末条内容片段。
+- 校验范围是眼前的对话分支或分享页。读完会回到原来的阅读位置。切换对话会清空旧结果。
 - 状态分四种：「完整」「部分导出」「已读取当前范围」「未找到对话」。只有从对话顶部滚到底部、每一屏都能和上一屏核对上，才标「完整」。
 - 不完整时，导出的文件开头会写明原因，文件头信息（YAML）和文件末尾也会记录状态和条数，离开插件也能辨认。
 - 过期或无效的分享页会直接提示「未找到对话」，不会把整页文字当成一条消息导出。
@@ -29,7 +30,7 @@ ChatVault 把 DeepSeek 网页版的对话保存成 Markdown 文件，方便放�
 **本地运行**
 - 只在 chat.deepseek.com 页面上读取，不访问其它网站。
 - 不联网、不上传对话、无广告、无水印、不需要登录。
-- 对话内容不写入浏览器存储，只保存三个开关的偏好设置。
+- 对话内容不写入浏览器存储，保存三个开关和赞赏提示偏好。
 
 ## Permission Justification
 
@@ -45,5 +46,5 @@ Content scripts run only on `https://chat.deepseek.com/*`.
 - Extension pages enforce `connect-src 'none'`; no analytics, telemetry or remote code.
 - Privacy Policy URL: `https://z121245017-ai.github.io/chatvault-extension/privacy.html`
 
-## Store assets to refresh before resubmission
-- 旧截图包含多平台和打印功能，需要按 1.1.0 界面重新截图（已删除 `screenshot-3-print-pdf.png`）。
+## Store assets
+- 两张 1280 × 800 截图取自本版安装包与其实际导出文件。

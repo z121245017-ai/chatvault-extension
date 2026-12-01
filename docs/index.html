@@ -17,14 +17,14 @@
       <h1>ChatVault</h1>
       <p class="subtitle">
         把 DeepSeek 对话导出为 Markdown / JSON，保留思考过程、公式和代码块。<br />
-        导出前显示读取条数和完整性；读不全时明确标注「部分导出」，不会悄悄少导。
+        导出前显示来源、条数和首末消息。遇到缺口或正在生成的回复，文件会标出已读取的范围。
       </p>
       <div class="hero-actions">
         <a
           class="btn btn-primary"
-          href="https://github.com/z121245017-ai/chatvault-extension/releases/download/v1.0.0/chatvault-extension-v1.0.0.zip"
+          href="https://github.com/z121245017-ai/chatvault-extension/releases"
         >
-          下载 v1.0.0 扩展包 (.zip)
+          查看公开发行版本
         </a>
         <a class="btn btn-secondary" href="#demo">在线交互演示</a>
         <a class="btn btn-ghost" href="privacy.html">隐私承诺 (Privacy)</a>
@@ -56,12 +56,10 @@
       <div class="demo-head">
         <div>
           <h2>离线格式化交互演示 (Live Local Demo)</h2>
-          <p>切换平台或修改选项，所有解析均在本地浏览器内完成，零网络请求。</p>
+          <p>切换开关，查看文件头和思考过程如何出现在同一份 Markdown 里。</p>
         </div>
         <div class="demo-controls">
-          <select id="demoPlatform" class="select">
-            <option value="deepseek">DeepSeek (&lt;think&gt; + KaTeX + Python)</option>
-          </select>
+
           <label class="check-label"><input type="checkbox" id="demoFrontmatter" checked /> YAML Frontmatter</label>
           <label class="check-label"><input type="checkbox" id="demoReasoning" checked /> Include Reasoning</label>
         </div>
@@ -74,7 +72,7 @@
         </div>
         <div class="demo-pane">
           <div class="pane-title">
-            <span>ChatVault 无损导出结果 (Output Markdown)</span>
+            <span>导出的 Markdown</span>
             <button type="button" id="demoDownloadMd" class="btn btn-xs btn-primary">下载 .md 示例</button>
           </div>
           <pre id="demoOutputMd" class="code-box"></pre>
@@ -98,11 +96,12 @@
 
   <footer class="footer">
     <div class="container">
-      <span>ChatVault v1.0.0 · 100% Local-First · MIT License</span>
+      <span>ChatVault v1.2.0 · 100% Local-First · MIT License</span>
       <a href="privacy.html">Privacy Policy</a>
     </div>
   </footer>
 
+  <script src="assets/demo-runtime.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

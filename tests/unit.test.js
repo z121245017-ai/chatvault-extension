@@ -239,7 +239,7 @@ test("Markdown exporter: reasoning/frontmatter toggles, status footer and JSON c
   assert.match(mdFull, /message_count: 2/);
   assert.match(mdFull, /<details>\n<summary>Reasoning<\/summary>\n\nStep 1: verify math\.\n\n<\/details>/);
   assert.doesNotMatch(mdFull, /ChatVault 提示/);
-  assert.match(mdFull, /由 ChatVault 1\.1\.0 导出 · 完整 · 2 条消息/);
+  assert.match(mdFull, /由 ChatVault 1\.2\.0 导出 · 完整 · 2 条消息/);
 
   const mdStripped = exporter.formatConversationMarkdown(sample, { includeFrontmatter: false, includeReasoning: false });
   assert.doesNotMatch(mdStripped, /^---/);
@@ -484,7 +484,7 @@ test("Static audit: DeepSeek-only manifest, CSP and zero network calls", () => {
   const rootDir = path.resolve(__dirname, "..");
   const manifest = JSON.parse(fs.readFileSync(path.join(rootDir, "manifest.json"), "utf8"));
   assert.equal(manifest.manifest_version, 3);
-  assert.equal(manifest.version, "1.1.0");
+  assert.equal(manifest.version, "1.2.0");
   assert.ok(manifest.name.length <= 75, `Name length ${manifest.name.length} must be <= 75`);
   assert.ok(manifest.description.length <= 132, `Description length ${manifest.description.length} must be <= 132`);
   assert.match(manifest.name, /DeepSeek/);
@@ -510,6 +510,7 @@ test("Static audit: DeepSeek-only manifest, CSP and zero network calls", () => {
     "content.js",
     "popup.js",
     "src/extractor/chat_extractor.js",
+    "src/formatter/markdown_text.js",
     "src/formatter/markdown_exporter.js",
     "src/samples/builtin_sample.js"
   ];
@@ -527,4 +528,116 @@ test("Static audit: DeepSeek-only manifest, CSP and zero network calls", () => {
       assert.doesNotMatch(code, pat, `${rel} matched forbidden pattern ${pat}`);
     }
   }
+});
+
+test("literal user prompts, fenced examples, inline delimiters and spacing survive all export options", () => {
+  const body = "XML 示例：\n````xml\n<think>教学</think>\n\n\n含 ` 和 ```  \n\n````\n\n行内 ``` `` ```";
+  const user = "<think>原问题</think>\n\n\n下一段";
+  const conv = { title:"测试", messages:[{role:"user",content:user},{role:"assistant",content:body,reasoning:"PRIVATE-THOUGHT"}] };
+  for (const includeReasoning of [true, false]) for (const includeFrontmatter of [true, false]) {
+    const options = { includeReasoning, includeFrontmatter };
+    const md = exporter.formatConversationMarkdown(conv, options);
+    assert.ok(md.includes(body) && md.includes(user));
+    assert.equal(md.includes("PRIVATE-THOUGHT"), includeReasoning);
+    const json = JSON.parse(exporter.formatConversationJson(conv, options));
+    assert.deepEqual(json.messages.map(m=>m.content), [user,body]);
+  }
+});
+
+test("omitting reasoning applies to YAML previews, empty answers, JSON and inline examples", () => {
+  const conv = {messages:[{role:"assistant",content:"",reasoning:"KEEP-PRIVATE"},
+    {role:"assistant",content:"`<think>example</think>`\n<think>KEEP-PRIVATE</think>",reasoning:"KEEP-PRIVATE"}]};
+  for(const file of [exporter.formatConversationMarkdown, exporter.formatConversationJson, exporter.formatFrontmatter]) {
+    const out=file(conv,{includeReasoning:false});
+    assert.ok(!out.includes("KEEP-PRIVATE")); assert.ok(out.includes("example"));
+  }
+});
+
+test("an interrupted legacy thought is partial and stays out of every reasoning-off export", async () => {
+  const {doc, el} = createMockDom();
+  doc.location.href = "https://chat.deepseek.com/share/interrupted";
+  doc.body.appendChild(el("div", {"data-role":"user"}, ["解释 <think> 的用法"]));
+  doc.body.appendChild(el("div", {"data-role":"assistant"}, ["<think>写到一半的推理"]));
+  const conv = await extractor.scrollCollectMessages(doc, {}, {settleMs:0});
+  assert.equal(conv.completeness.status, "partial");
+  assert.match(conv.completeness.reasons.join(" "), /尚未闭合/);
+  assert.equal(conv.messages[1].content, "");
+  assert.equal(conv.messages[1].reasoning, "写到一半的推理");
+  for (const data of [conv, {messages:[{role:"assistant",content:"<think>写到一半的推理"}]}]) {
+    for (const format of [exporter.formatConversationMarkdown, exporter.formatConversationJson, exporter.formatFrontmatter]) {
+      assert.ok(!format(data, {includeReasoning:false}).includes("写到一半的推理"));
+    }
+  }
+  assert.equal(exporter.stripThinkTags("用法示例\n<think> 用来标记思考。"), "用法示例\n<think> 用来标记思考。");
+  assert.equal(exporter.stripThinkTags("之前的回答\n<think>\n未完成"), "之前的回答");
+});
+
+test("normalize preserves blanks and trailing spaces inside backtick and tilde fences", () => {
+  for (const fence of ["```", "````", "~~~"]) {
+    const code = fence+"text\n a  \n\n\nb\n\n"+fence;
+    assert.equal(extractor.normalizeMarkdown("\n\n\n"+code+"\n\n\nout"), code+"\n\nout");
+  }
+  const {doc,el}=createMockDom();
+  const code=el("code",{class:"hljs"},["x\n\n\n y  \n\n"]);
+  doc.body.appendChild(el("div",{"data-role":"assistant"},[el("pre",{},[code])]));
+  const [m]=extractor.extractConversation(doc,{url:"https://chat.deepseek.com/share/example"}).messages;
+  assert.equal(m.content,"```\nx\n\n\n y  \n\n```");
+});
+
+test("ranked and nested lists preserve child order, numbering and inline backticks", () => {
+  const {doc,el}=createMockDom();
+  const list=el("ol",{start:"12"},[el("li",{},["前",el("ul",{},[el("li",{},["子"])]),"后"]),el("li",{value:"17"},[el("code",{},["`a``"])])]);
+  doc.body.appendChild(el("div",{"data-role":"assistant"},[list]));
+  const [m]=extractor.extractConversation(doc,{url:"https://chat.deepseek.com/share/example"}).messages;
+  assert.match(m.content,/12\. 前\n\n    - 子\n\n    后/);
+  assert.match(m.content,/17\. ``` `a`` ```/);
+});
+
+test("mixed role rows, standalone fragments and nested markup count each turn once", () => {
+  const {doc,el}=createMockDom();
+  doc.body.appendChild(el("main",{},[
+    el("div",{class:"_9663006"},["问题1"]),
+    el("div",{class:"ds-message"},[el("div",{"data-role":"assistant"},[el("div",{class:"ds-think-content"},[el("div",{class:"ds-markdown"},["想法"])]),el("div",{class:"ds-markdown"},["回答一"])])]),
+    el("div",{class:"fbb737a4"},["问题2"]),
+    el("div",{class:"ds-markdown"},["回答二"])
+  ]));
+  const c=extractor.extractConversation(doc,{url:"https://chat.deepseek.com/share/example"});
+  assert.deepEqual(c.messages.map(m=>[m.role,m.content,m.reasoning]),[
+    ["user","问题1",""],["assistant","回答一","想法"],["user","问题2",""],["assistant","回答二",""]]);
+});
+
+test("unrecognized roles, visible generation and file-only rows cannot certify a complete static page", async () => {
+  for (const marker of ["unknown", "streaming", "file"]) {
+    const {doc,el}=createMockDom();
+    doc.body.appendChild(el("div",{"data-role":"user"},["问题"]));
+    if(marker==="unknown") doc.body.appendChild(el("div",{class:"ds-message"},["来源不明"]));
+    if(marker==="streaming") doc.body.appendChild(el("button",{"aria-label":"停止生成"},[]));
+    if(marker==="file") doc.body.appendChild(el("div",{"data-role":"user"},[el("div",{"data-attachment-id":"1"},["文件.pdf"])]));
+    doc.location.href="https://chat.deepseek.com/share/example";
+    const result=await extractor.scrollCollectMessages(doc,{}, {settleMs:0});
+    assert.equal(result.completeness.status,"partial",marker);
+    assert.ok(result.completeness.reasons.length);
+  }
+});
+
+test("a changed route during a scan aborts the original archive", async () => {
+  const doc={location:{href:"https://chat.deepseek.com/a/chat/s/A"}};
+  const page=makeVirtualPage(makeConversation(18));
+  let n=0;
+  const read=()=>{ if(++n===3) doc.location.href="https://chat.deepseek.com/a/chat/s/B"; return page.extract(); };
+  await assert.rejects(extractor.scrollCollectMessages(doc,{}, {settleMs:0,scroller:page.scroller,extract:read}),/切换/);
+});
+
+test("role-like markup on another site cannot make it an exportable DeepSeek conversation", () => {
+  const {doc,el}=createMockDom();
+  doc.body.appendChild(el("div",{class:"ds-message","data-role":"user"},["Other page"]));
+  for(const url of ["https://example.org/?to=deepseek.com","https://chat.deepseek.com.example.org","http://chat.deepseek.com","https://deepseek.com"]) {
+    assert.equal(extractor.extractConversation(doc,{url}).completeness.status,"unsupported");
+  }
+});
+
+test("filename is valid for emoji, multiline and punctuation-only titles", () => {
+  const fn=exporter.buildSafeFilename("📝".repeat(70)+"\u0001","deepseek","md");
+  assert.ok(Buffer.byteLength(fn)<=255 && fn.isWellFormed());
+  assert.equal(exporter.buildSafeFilename("../.:","deepseek","json"),"deepseek-chat-export.json");
 });

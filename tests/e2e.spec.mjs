@@ -13,7 +13,7 @@ const { chromium } = require("playwright");
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, "..");
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "manifest.json"), "utf8")).version;
-const ZIP_PATH = path.join(ROOT, "dist", `chatvault-extension-v${VERSION}.zip`);
+const ZIP_PATH = process.argv[2] ? path.resolve(process.argv[2]) : path.join(ROOT, "dist", `chatvault-extension-v${VERSION}.zip`);
 
 const BASIC = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>DeepSeek Softmax Test - DeepSeek</title></head><body>
 <div class="ds-message" data-ds-role="user"><div class="fbb737a4">请推导数值稳定 Softmax 并给出 Python 函数</div></div>
@@ -87,7 +87,7 @@ const ROUTES = new Map([
 ]);
 
 async function run() {
-  execFileSync("bash", [path.join(ROOT, "scripts", "package.sh")], { stdio: "ignore" });
+  if (!process.argv[2]) execFileSync("bash", [path.join(ROOT, "scripts", "package.sh")], { stdio: "ignore" });
   assert.ok(fs.existsSync(ZIP_PATH), `Release zip missing: ${ZIP_PATH}`);
   const listing = execFileSync("unzip", ["-Z1", ZIP_PATH]).toString().trim().split("\n");
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "chatvault-e2e-"));
@@ -165,9 +165,10 @@ async function run() {
 
     await popup.click("#btnLoadSample");
     await check("built-in sample is preview-only (export stays disabled)", async () => {
-      assert.equal(await popup.getAttribute("#statusPill", "data-status"), "sample");
+      assert.equal(await popup.getAttribute("#statusPill", "data-status"), "unsupported");
       assert.equal(await popup.isDisabled("#btnExportMd"), true);
-      assert.match(await popup.textContent("#markdownPreview"), /^---\ntitle:/);
+      assert.match(await popup.textContent("#samplePreview"), /^---\ntitle:/);
+      assert.doesNotMatch(await popup.textContent("#markdownPreview"), /^---/);
     });
 
     // Without the "tabs" permission tab.url is hidden, so ask every other tab and keep the first answer.

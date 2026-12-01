@@ -1,11 +1,13 @@
 (function (root, factory) {
   if (typeof module === "object" && module.exports) {
-    module.exports = factory();
+    module.exports = factory(require("../formatter/markdown_text.js"));
   } else {
-    root.ChatVaultExtractor = factory();
+    root.ChatVaultExtractor = factory(root.ChatVaultText);
   }
-})(typeof globalThis !== "undefined" ? globalThis : this, function () {
+})(typeof globalThis !== "undefined" ? globalThis : this, function (textTools) {
   "use strict";
+
+  const { normalizeMarkdown, splitLiteralThinkTags } = textTools;
 
   const PLATFORM_LABELS = {
     chatgpt: "ChatGPT",
@@ -81,27 +83,12 @@
   }
 
   function detectPlatform(urlOrHost, doc) {
-    const raw = String(urlOrHost || "").toLowerCase();
-    if (raw.includes("chatgpt.com") || raw.includes("chat.openai.com")) return "chatgpt";
-    if (raw.includes("deepseek.com")) return "deepseek";
-    if (raw.includes("claude.ai")) return "claude";
-    if (raw.includes("gemini.google.com")) return "gemini";
-    if (raw.includes("perplexity.ai")) return "perplexity";
-
-    if (doc) {
-      const explicit = getAttr(doc.documentElement, "data-chatvault-platform") ||
-        (doc.body ? getAttr(doc.body, "data-chatvault-platform") : "");
-      if (explicit && PLATFORM_LABELS[explicit.toLowerCase()]) {
-        return explicit.toLowerCase();
-      }
-      if (safeQuery(doc, "[data-message-author-role]")) return "chatgpt";
-      if (safeQuery(doc, ".ds-markdown, .ds-think-content, .ds-message, think")) return "deepseek";
-      if (safeQuery(doc, '[data-testid="user-message"], [data-testid="assistant-message"], .font-claude-message')) {
-        return "claude";
-      }
-      if (safeQuery(doc, "user-query, model-response")) return "gemini";
+    try {
+      const url = new URL(urlOrHost || doc?.location?.href);
+      return url.origin === "https://chat.deepseek.com" ? "deepseek" : "generic";
+    } catch (_) {
+      return "generic";
     }
-    return "generic";
   }
 
   function cleanTitle(rawTitle, platform) {
@@ -117,10 +104,16 @@
     for (const re of suffixes) {
       title = title.replace(re, "").trim();
     }
-    if (!title || /^(ChatGPT|DeepSeek|Claude|Gemini|Perplexity|New chat)$/i.test(title)) {
+    if (!title || /^(?:DeepSeek(?:\s*[-|–—]\s*(?:探索未至之境|Into the Unknown))?|Shared Conversation|分享的对话|New chat)$/i.test(title)) {
       return `${PLATFORM_LABELS[platform] || "AI"} Conversation`;
     }
     return title;
+  }
+
+  function titleFromMessages(title, messages) {
+    if (title !== "DeepSeek Conversation") return title;
+    const first = messages.find(m => m.role === "user" && m.content.trim());
+    return first ? Array.from(first.content.trim().split(/\r?\n/)[0]).slice(0, 50).join("") : title;
   }
 
   function isReasoningElement(el) {
@@ -166,7 +159,7 @@
   function isUiNoiseElement(el) {
     if (!isElement(el)) return false;
     const tag = getTagName(el);
-    if (["script", "style", "noscript", "svg", "button"].includes(tag)) return true;
+    if (["script", "style", "noscript", "svg", "button"].includes(tag) || getAttr(el, "role") === "button") return true;
     const cls = getClassName(el).toLowerCase();
     const testId = getAttr(el, "data-testid").toLowerCase();
     if (
@@ -225,38 +218,33 @@
 
   function detectCodeLanguage(preEl, codeEl) {
     const candidates = [];
-    if (codeEl) {
-      candidates.push(getClassName(codeEl), getAttr(codeEl, "data-language"), getAttr(codeEl, "data-lang"));
-    }
-    if (preEl) {
-      candidates.push(getClassName(preEl), getAttr(preEl, "data-language"), getAttr(preEl, "data-lang"));
+    for (const el of [codeEl, preEl]) {
+      if (!el) continue;
+      const label = getAttr(el, "data-language") || getAttr(el, "data-lang");
+      if (/^[\w+#.-]{1,32}$/.test(label)) return label.toLowerCase();
+      candidates.push(getClassName(el));
     }
 
     for (const raw of candidates) {
       if (!raw) continue;
       const clsMatch = String(raw).match(/(?:^|\s)(?:language|lang)-([a-zA-Z0-9_+#.-]+)/i);
       if (clsMatch) return clsMatch[1].toLowerCase();
-      if (/^[a-zA-Z0-9_+#.-]{1,24}$/.test(String(raw).trim()) && !IGNORE_LANG_WORDS.has(String(raw).trim().toLowerCase())) {
-        return String(raw).trim().toLowerCase();
-      }
     }
 
-    // Look for language header bars inside <pre> or its wrapper
-    const searchRoots = [preEl, preEl && preEl.parentElement].filter(Boolean);
-    for (const container of searchRoots) {
-      const headerEls = safeQueryAll(container, "span, div.code-lang, [class*='lang'], [class*='header'] > div:first-child");
-      for (const h of headerEls) {
-        if (codeEl && h === codeEl) continue;
-        const txt = String(h.textContent || "").trim();
-        if (
-          txt &&
-          txt.length <= 20 &&
-          /^[a-zA-Z0-9_+#.-]+$/.test(txt) &&
-          !IGNORE_LANG_WORDS.has(txt.toLowerCase())
-        ) {
-          return txt.toLowerCase();
-        }
+    // A Markdown answer can contain several different language banners and unlabeled blocks.
+    const labels = safeQueryAll(preEl, ".code-lang, .code-header span, .md-code-block-banner span, .md-code-block-language, .ds-code-block-header span");
+    const boundary = preEl?.closest?.(".ds-markdown, .ds-message, [data-role], [data-ds-role], main");
+    for (let block = preEl; block && block !== boundary; block = block.parentElement) {
+      const header = block.previousElementSibling;
+      if (!header) continue;
+      if (header.matches(".code-header, .md-code-block-banner, .ds-code-block-header, .md-code-block-language, .code-lang")) {
+        labels.push(...safeQueryAll(header, ".code-lang, .md-code-block-language, span"), header);
       }
+      break;
+    }
+    for (const label of labels) {
+      const txt = String(label.textContent || "").trim().toLowerCase();
+      if (/^[a-z0-9_+#.-]{1,20}$/.test(txt) && !IGNORE_LANG_WORDS.has(txt)) return txt;
     }
     return "";
   }
@@ -283,7 +271,7 @@
   }
 
   function buildCodeFence(codeText, lang) {
-    const cleaned = String(codeText || "").replace(/\n+$/, "");
+    const cleaned = String(codeText || "");
     let maxRun = 2;
     const matches = cleaned.match(/`+/g);
     if (matches) {
@@ -292,14 +280,14 @@
       }
     }
     const fence = "`".repeat(maxRun + 1);
-    return `\n\n${fence}${lang || ""}\n${cleaned}\n${fence}\n\n`;
+    return `\n\n${fence}${lang || ""}\n${cleaned}${cleaned.endsWith("\n") ? "" : "\n"}${fence}\n\n`;
   }
 
   function serializeTable(tableEl, ctx) {
-    const rows = safeQueryAll(tableEl, "tr");
+    const rows = safeQueryAll(tableEl, "tr").filter(tr => !tr.closest || tr.closest("table") === tableEl);
     if (!rows.length) return "";
     const matrix = rows.map((tr) => {
-      const cells = safeQueryAll(tr, "th, td");
+      const cells = Array.from(tr.children || []).filter(el => /^(th|td)$/.test(getTagName(el)));
       return cells.map((cell) =>
         serializeChildren(cell, ctx)
           .replace(/\s*\n+\s*/g, " ")
@@ -322,43 +310,33 @@
   }
 
   function serializeList(listEl, ordered, ctx, depth) {
-    const items = Array.from(listEl.children || []).filter((c) => getTagName(c) === "li");
-    if (!items.length) return "";
-    const indent = "  ".repeat(depth);
+    const items = Array.from(listEl.children || []).filter(child => getTagName(child) === "li");
     const lines = [];
-    let index = Number(getAttr(listEl, "start")) || 1;
-
+    const start = getAttr(listEl, "start");
+    let index = /^-?\d+$/.test(start) ? Number(start) : 1;
     for (const li of items) {
-      const prefix = ordered ? `${index}. ` : "- ";
-      index += 1;
-      const inlineParts = [];
-      const nestedParts = [];
-      for (const child of Array.from(li.childNodes || [])) {
-        const tag = getTagName(child);
-        if (tag === "ul" || tag === "ol") {
-          nestedParts.push(serializeList(child, tag === "ol", ctx, depth + 1));
-        } else {
-          inlineParts.push(serializeNode(child, ctx, depth));
-        }
-      }
-      const text = inlineParts.join("").replace(/\n{2,}/g, "\n").trim();
-      lines.push(`${indent}${prefix}${text}`);
-      for (const nested of nestedParts) {
-        if (nested.trim()) lines.push(nested.replace(/^\n+|\n+$/g, ""));
-      }
+      const explicit = getAttr(li, "value");
+      if (ordered && /^-?\d+$/.test(explicit)) index = Number(explicit);
+      const marker = ordered ? (index++) + ". " : "- ";
+      const body = normalizeMarkdown(serializeChildren(li, ctx, depth));
+      const [first, ...rest] = body.split("\n");
+      lines.push(marker + first);
+      const indent = " ".repeat(marker.length);
+      for (const line of rest) lines.push(line ? indent + line : "");
     }
-    return `\n\n${lines.join("\n")}\n\n`;
+    return lines.length ? "\n\n" + lines.join("\n") + "\n\n" : "";
   }
 
   function serializeNode(node, ctx, depth) {
     if (!node) return "";
     if (isTextNode(node)) {
-      return String(node.nodeValue || "");
+      const value = String(node.nodeValue || "");
+      return !ctx.user && /^\s*\n\s*$/.test(value) ? "" : value;
     }
     if (!isElement(node)) return "";
 
     // Check reasoning node capture vs skip
-    if (!ctx.insideReasoning && isReasoningElement(node)) {
+    if (!ctx.insideReasoning && !ctx.user && isReasoningElement(node)) {
       const innerCtx = {
         ...ctx,
         insideReasoning: true
@@ -378,10 +356,8 @@
       if (reasoningMd) {
         ctx.reasoningBlocks.push(reasoningMd);
       }
-      return "";
-    }
-
-    if (isUiNoiseElement(node)) {
+      ctx.formulaCount = innerCtx.formulaCount;
+      ctx.codeBlockCount = innerCtx.codeBlockCount;
       return "";
     }
 
@@ -395,6 +371,8 @@
     }
 
     const tag = getTagName(node);
+    if (isUiNoiseElement(node) || hasClass(node, "code-header") || hasClass(node, "md-code-block-banner") ||
+        hasClass(node, "ds-code-block-header") || hasClass(node, "md-code-block-language")) return "";
 
     if (tag === "pre") {
       const codeEl = safeQuery(node, "code");
@@ -411,11 +389,13 @@
         ctx.codeBlockCount += 1;
         return buildCodeFence(txt, lang);
       }
-      const tick = txt.includes("`") ? "``" : "`";
-      return `${tick}${txt}${tick}`;
+      const longest = (txt.match(/`+/g) || []).reduce((n, run) => Math.max(n, run.length), 0);
+      const tick = "`".repeat(longest + 1);
+      const pad = /^`|`$/.test(txt) || (/^ .* $/s.test(txt) && txt.trim()) ? " " : "";
+      return tick + pad + txt + pad + tick;
     }
 
-    if (tag === "br") return "\n";
+    if (tag === "br") return ctx.user ? "\n" : "  \n";
     if (tag === "hr") return "\n\n---\n\n";
 
     if (/^h[1-6]$/.test(tag)) {
@@ -457,9 +437,15 @@
     }
     if (tag === "a") {
       const inner = serializeChildren(node, ctx, depth).trim();
-      const href = getAttr(node, "href").trim();
-      if (!href || href.startsWith("javascript:")) return inner;
-      return `[${inner || href}](${href})`;
+      const raw = getAttr(node, "href").trim();
+      if (!raw) return inner;
+      let href;
+      try {
+        const url = new URL(raw, node.ownerDocument?.baseURI || "https://chat.deepseek.com/");
+        if (!["http:", "https:", "mailto:"].includes(url.protocol)) return inner;
+        href = url.href.replaceAll("(", "%28").replaceAll(")", "%29");
+      } catch (_) { return inner; }
+      return "[" + (inner || raw).replace(/([\[\]])/g, "\\$1") + "](" + href + ")";
     }
     if (tag === "img") {
       const alt = getAttr(node, "alt").trim();
@@ -479,6 +465,7 @@
 
     if (tag === "div" || tag === "section" || tag === "article" || tag === "li") {
       const inner = serializeChildren(node, ctx, depth);
+      if (ctx.user && /^(div|p)$/.test(getTagName(node.nextElementSibling))) return inner + "\n";
       return inner;
     }
 
@@ -493,53 +480,22 @@
     return out;
   }
 
-  function normalizeMarkdown(md) {
-    const raw = String(md || "").replace(/\r\n/g, "\n");
-    // Preserve fenced code blocks while normalizing surrounding spacing
-    const segments = [];
-    const fenceRe = /(^|\n)(`{3,})([^\n]*)\n([\s\S]*?)\n\2(?=\n|$)/g;
-    let lastIdx = 0;
-    let match;
-    while ((match = fenceRe.exec(raw)) !== null) {
-      const before = raw.slice(lastIdx, match.index + match[1].length);
-      segments.push({ code: false, text: before });
-      segments.push({ code: true, text: `${match[2]}${match[3]}\n${match[4]}\n${match[2]}` });
-      lastIdx = fenceRe.lastIndex;
-    }
-    segments.push({ code: false, text: raw.slice(lastIdx) });
-
-    const rebuilt = segments
-      .map((seg) => {
-        if (seg.code) return `\n\n${seg.text}\n\n`;
-        return seg.text
-          .replace(/[ \t]+\n/g, "\n")
-          .replace(/\n{3,}/g, "\n\n");
-      })
-      .join("");
-
-    return rebuilt.replace(/\n{3,}/g, "\n\n").trim();
-  }
-
-  function splitLiteralThinkTags(md, reasoningBlocks) {
-    let text = String(md || "");
-    const re = /<think>([\s\S]*?)<\/think>/gi;
-    text = text.replace(re, (_full, inner) => {
-      const trimmed = normalizeMarkdown(inner);
-      if (trimmed) reasoningBlocks.push(trimmed);
-      return "";
-    });
-    return normalizeMarkdown(text);
-  }
-
-  function extractMessageFromElement(el, roleHint) {
+  function extractMessageFromElement(el, roleHint, reasons) {
     const ctx = {
+      user: roleHint === "user",
       insideReasoning: false,
       reasoningBlocks: [],
       formulaCount: 0,
       codeBlockCount: 0
     };
-    const rawMd = serializeNode(el, ctx, 0);
-    const content = splitLiteralThinkTags(rawMd, ctx.reasoningBlocks);
+    // Read the actual answer and reasoning bodies, excluding time labels, toolbars and unrelated controls.
+    const parts = !ctx.user && !isReasoningElement(el) && !hasClass(el, "ds-markdown") ?
+      outermost(safeQueryAll(el, ".ds-markdown, .ds-think-content, think, details").filter(visibleNode)) : [];
+    const hasAnswer = parts.some(part => hasClass(part, "ds-markdown") && !isReasoningElement(part));
+    const rawMd = hasAnswer ? parts.map(part => serializeNode(part, ctx, 0)).join("\n\n") : serializeNode(el, ctx, 0);
+    const content = ctx.user ? rawMd.replace(/^\n+|\n+$/g, "") :
+      normalizeMarkdown(splitLiteralThinkTags(rawMd, ctx.reasoningBlocks,
+        () => reasons.add("回复的思考标记尚未闭合，可能在生成中或已中断")));
     const reasoning = ctx.reasoningBlocks.map((r) => normalizeMarkdown(r)).filter(Boolean).join("\n\n");
     return {
       role: roleHint || "assistant",
@@ -550,111 +506,77 @@
     };
   }
 
-  function extractChatGPT(doc) {
-    const roleNodes = safeQueryAll(doc, "[data-message-author-role]");
-    if (roleNodes.length) {
-      return roleNodes.map((node) => {
-        const roleRaw = getAttr(node, "data-message-author-role").toLowerCase();
-        const role = roleRaw === "user" ? "user" : "assistant";
-        const contentRoot = safeQuery(node, ".markdown, .whitespace-pre-wrap") || node;
-        const turnEl = node.closest ? node.closest("article, [data-testid^='conversation-turn-']") : null;
-        const msg = extractMessageFromElement(contentRoot, role);
-        const searchScope = turnEl || node;
-        if (!msg.reasoning && searchScope) {
-          const thoughtEl = safeQuery(searchScope, '[data-testid*="thought"], .thought-process, details, think');
-          if (thoughtEl && isReasoningElement(thoughtEl) && !contentRoot.contains(thoughtEl)) {
-            const rCtx = { insideReasoning: true, reasoningBlocks: [], formulaCount: 0, codeBlockCount: 0 };
-            msg.reasoning = normalizeMarkdown(serializeNode(thoughtEl, rCtx, 0));
-          }
-        }
-        return msg;
-      }).filter((m) => m.content || m.reasoning);
-    }
+  const USER_BUBBLE = ".fbb737a4, .ds-user-message, .ds-user-message-content";
+  const USER_ROW = "._9663006, .d29f3d7d, .ds-user-message";
+  const TURN = ".ds-message, [data-ds-role], [data-role='user'], [data-role='assistant'], " + USER_ROW;
+  const FRAGMENT = USER_BUBBLE + ", .ds-markdown, .ds-think-content, think";
 
-    const turns = safeQueryAll(doc, 'article[data-testid^="conversation-turn-"]');
-    return turns.map((turn, idx) => {
-      const role = idx % 2 === 0 ? "user" : "assistant";
-      return extractMessageFromElement(turn, role);
-    }).filter((m) => m.content || m.reasoning);
+  function visibleNode(el) {
+    return !el.closest?.("aside, nav, [hidden], [aria-hidden='true'], template, [inert]");
+  }
+
+  function outermost(nodes) {
+    const owned = new Set(nodes);
+    return nodes.filter(el => {
+      for (let parent = el.parentElement; parent; parent = parent.parentElement) {
+        if (owned.has(parent)) return false;
+      }
+      return true;
+    });
   }
 
   function extractDeepSeek(doc) {
-    const dsMessages = safeQueryAll(doc, ".ds-message, [data-ds-role], [data-role='user'], [data-role='assistant']");
-    if (dsMessages.length) {
-      return dsMessages.map((el) => {
-        const roleAttr = (getAttr(el, "data-ds-role") || getAttr(el, "data-role")).toLowerCase();
-        let role = roleAttr === "user" ? "user" : roleAttr === "assistant" ? "assistant" : "";
-        if (!role) {
-          const cls = getClassName(el).toLowerCase();
-          if (cls.includes("user") || safeQuery(el, ".fbb737a4")) {
-            role = "user";
-          } else if (safeQuery(el, ".ds-markdown, .ds-think-content, think")) {
-            role = "assistant";
-          } else {
-            role = "assistant";
-          }
-        }
-        return extractMessageFromElement(el, role);
-      }).filter((m) => m.content || m.reasoning);
-    }
-
-    // Fallback: pair user prompts (.fbb737a4) and assistant markdown (.ds-markdown) in DOM order
-    const nodes = safeQueryAll(doc, ".fbb737a4, .ds-markdown, .ds-think-content, think");
+    const scope = safeQuery(doc, ".ds-virtual-list-visible-items") || safeQuery(doc, "main") || doc;
+    const roots = outermost(safeQueryAll(scope, TURN + ", " + FRAGMENT).filter(visibleNode));
     const messages = [];
-    let pendingReasoning = "";
-    for (const n of nodes) {
-      if (isReasoningElement(n)) {
-        const rCtx = { insideReasoning: true, reasoningBlocks: [], formulaCount: 0, codeBlockCount: 0 };
-        const rText = normalizeMarkdown(serializeChildren(n, rCtx, 0));
-        if (rText) pendingReasoning = pendingReasoning ? `${pendingReasoning}\n\n${rText}` : rText;
+    const reasons = new Set();
+    let pendingThought = null;
+    function finishThought() {
+      if (pendingThought) messages.push(pendingThought);
+      pendingThought = null;
+    }
+    for (const el of roots) {
+      const roleElement = el.closest?.("[data-ds-role], [data-role='user'], [data-role='assistant']") ||
+        safeQuery(el, "[data-ds-role], [data-role='user'], [data-role='assistant']");
+      const explicit = getAttr(roleElement, "data-ds-role") || getAttr(roleElement, "data-role");
+      const userBubble = safeQuery(el, USER_BUBBLE);
+      const isUser = explicit === "user" || (!explicit && (userBubble || el.closest?.(USER_ROW + ", " + USER_BUBBLE)));
+      const assistant = explicit === "assistant" || hasClass(el, "ds-markdown") || isReasoningElement(el) ||
+        safeQuery(el, ".ds-markdown, .ds-think-content, think") || hasClass(el, "ds-assistant-message");
+      if (!isUser && !assistant) {
+        if (el.textContent?.trim()) reasons.add("有消息行无法判定角色，已保留其他能识别的消息");
         continue;
       }
-      if (hasClass(n, "fbb737a4")) {
-        const msg = extractMessageFromElement(n, "user");
-        if (msg.content) messages.push(msg);
+      if (safeQuery(el, '[data-testid="file-attachment"], [data-attachment-id], .ds-file-card')) {
+        reasons.add("消息含附件，本次只读取页面可见文字，附件文件需另存");
+      }
+      const msg = extractMessageFromElement(userBubble && isUser ? userBubble : el, isUser ? "user" : "assistant", reasons);
+      const row = el.closest?.("[data-virtual-list-item-key], [data-message-id]");
+      msg.rowKey = getAttr(row, "data-message-id") || getAttr(row, "data-virtual-list-item-key");
+      msg.anchor = row || el;
+      if (isReasoningElement(el) && !isUser) {
+        if (pendingThought && pendingThought.rowKey !== msg.rowKey) finishThought();
+        if (pendingThought) pendingThought.reasoning += "\n\n" + msg.reasoning;
+        else pendingThought = msg;
         continue;
       }
-      const msg = extractMessageFromElement(n, "assistant");
-      if (pendingReasoning && !msg.reasoning) {
-        msg.reasoning = pendingReasoning;
-        pendingReasoning = "";
-      }
+      if (pendingThought && !isUser && (!pendingThought.rowKey || pendingThought.rowKey === msg.rowKey)) {
+        msg.reasoning = [pendingThought.reasoning, msg.reasoning].filter(Boolean).join("\n\n");
+        msg.formulaCount += pendingThought.formulaCount;
+        msg.codeBlockCount += pendingThought.codeBlockCount;
+        pendingThought = null;
+      } else finishThought();
       if (msg.content || msg.reasoning) messages.push(msg);
+      else reasons.add("有消息尚无可读取的文本，可能正在生成或只含附件");
     }
-    if (pendingReasoning) {
-      messages.push({ role: "assistant", content: "", reasoning: pendingReasoning, formulaCount: 0, codeBlockCount: 0 });
+    finishThought();
+    if (safeQuery(doc, '[data-is-streaming="true"], button[aria-label="停止生成"], button[aria-label="Stop generating"], [data-testid="stop-button"]')) {
+      reasons.add("页面仍在生成回复，结束后可重新读取");
     }
-    return messages;
+    return { messages, reasons: [...reasons] };
   }
 
-  function extractClaude(doc) {
-    const claudeNodes = safeQueryAll(
-      doc,
-      '[data-testid="user-message"], [data-testid="assistant-message"], .font-user-message, .font-claude-message'
-    );
-    if (claudeNodes.length) {
-      return claudeNodes.map((el) => {
-        const testId = getAttr(el, "data-testid").toLowerCase();
-        const cls = getClassName(el).toLowerCase();
-        const isUser = testId.includes("user") || cls.includes("user");
-        return extractMessageFromElement(el, isUser ? "user" : "assistant");
-      }).filter((m) => m.content || m.reasoning);
-    }
-    return [];
-  }
-
-  function extractGemini(doc) {
-    const nodes = safeQueryAll(doc, "user-query, model-response");
-    if (nodes.length) {
-      return nodes.map((el) => {
-        const isUser = getTagName(el) === "user-query";
-        return extractMessageFromElement(el, isUser ? "user" : "assistant");
-      }).filter((m) => m.content || m.reasoning);
-    }
-    return [];
-  }
-
-  const EXTRACTOR_VERSION = "1.1.0";
+  const EXTRACTOR_VERSION = "1.2.0";
   const SUPPORTED_PLATFORMS = new Set(["deepseek"]);
 
   function isSupportedPlatform(platform) {
@@ -669,16 +591,17 @@
   function extractConversation(doc, options) {
     const opts = options || {};
     const url = opts.url || (doc && doc.location ? doc.location.href : "") || "";
-    const platform = opts.platform || detectPlatform(url, doc);
+    const platform = detectPlatform(url, doc);
     const title = cleanTitle(opts.title || (doc && doc.title ? doc.title : ""), platform);
 
     let messages = [];
     let status = "not_found";
+    let reasons = [];
     if (!isSupportedPlatform(platform)) {
       status = "unsupported";
     } else {
-      messages = extractDeepSeek(doc);
-      status = messages.length ? "current_range" : "not_found";
+      ({ messages, reasons } = extractDeepSeek(doc));
+      status = messages.length ? (reasons.length ? "partial" : "current_range") : "not_found";
     }
 
     let reasoningCount = 0;
@@ -688,16 +611,14 @@
       if (m.reasoning) reasoningCount += 1;
       formulaCount += m.formulaCount || 0;
       codeBlockCount += m.codeBlockCount || 0;
-      return {
-        index: idx + 1,
-        role: m.role,
-        content: m.content || "",
-        reasoning: m.reasoning || ""
-      };
+      return Object.defineProperties({ index: idx + 1, role: m.role, content: m.content || "", reasoning: m.reasoning || "" }, {
+        rowKey: { value: m.rowKey }, anchor: { value: m.anchor },
+        formulaCount: { value: m.formulaCount }, codeBlockCount: { value: m.codeBlockCount }
+      });
     });
 
     return {
-      title,
+      title: titleFromMessages(title, cleanMessages),
       platform,
       platformLabel: PLATFORM_LABELS[platform] || "AI Chat",
       url,
@@ -712,7 +633,7 @@
       completeness: {
         status,
         method: "single_snapshot",
-        reasons: status === "current_range" ? ["只读取了页面当前已加载的消息，未做滚动校验"] : [],
+        reasons: status === "current_range" ? ["只读取了页面当前已加载的消息，未做滚动校验"] : reasons,
         extractorVersion: EXTRACTOR_VERSION
       }
     };
@@ -720,46 +641,30 @@
 
   // Full-content identity. Repeated identical messages stay distinct because stitching is positional.
   function messageKey(msg) {
-    return `${msg.role}\u0000${msg.content || ""}\u0000${msg.reasoning || ""}`;
+    return JSON.stringify([msg.rowKey || "", msg.role, msg.content || "", msg.reasoning || ""]);
   }
 
-  /**
-   * Append a newly read window to the accumulated sequence.
-   * The window must overlap the accumulated tail by exactly one verifiable length,
-   * otherwise we refuse to guess (gap or ambiguous alignment).
-   */
   function stitchWindow(acc, win) {
-    if (!win.length) return { ok: true, merged: acc, added: 0, overlap: 0 };
+    if (!win.length) return { ok: false, reason: "empty", merged: acc, added: 0, overlap: 0 };
     if (!acc.length) return { ok: true, merged: win.slice(), added: win.length, overlap: 0 };
-
-    const accKeys = acc.map(messageKey);
-    const winKeys = win.map(messageKey);
-    const maxK = Math.min(accKeys.length, winKeys.length);
-    const candidates = [];
-    for (let k = maxK; k >= 1; k -= 1) {
-      let equal = true;
-      for (let i = 0; i < k; i += 1) {
-        if (accKeys[accKeys.length - k + i] !== winKeys[i]) {
-          equal = false;
-          break;
-        }
-      }
-      if (equal) candidates.push(k);
+    // The prefix table yields every suffix/prefix overlap in linear time.
+    const keys = win.map(messageKey);
+    const prefix = new Array(keys.length).fill(0);
+    for (let i = 1; i < keys.length; i++) {
+      let k = prefix[i - 1];
+      while (k && keys[k] !== keys[i]) k = prefix[k - 1];
+      prefix[i] = k + Number(keys[k] === keys[i]);
     }
-
-    if (!candidates.length) {
-      return { ok: false, reason: "gap", merged: acc, added: 0, overlap: 0 };
+    let overlap = 0;
+    for (let i = Math.max(0, acc.length - win.length); i < acc.length; i++) {
+      const k = messageKey(acc[i]);
+      while (overlap && keys[overlap] !== k) overlap = prefix[overlap - 1];
+      if (keys[overlap] === k) overlap++;
     }
-    // Several overlap lengths fit only when identical messages repeat at the boundary.
-    // If they would all produce the same appended tail it does not matter; otherwise it is ambiguous.
-    const tails = new Set(candidates.map((k) => winKeys.slice(k).join("\u0001")));
-    const lengths = new Set(candidates.map((k) => win.length - k));
-    if (candidates.length > 1 && (tails.size > 1 || lengths.size > 1)) {
-      return { ok: false, reason: "ambiguous", merged: acc, added: 0, overlap: candidates[0] };
+    if (!overlap || prefix[overlap - 1]) {
+      return { ok: false, reason: overlap ? "ambiguous" : "gap", merged: acc, added: 0, overlap };
     }
-    const k = candidates[0];
-    const added = win.slice(k);
-    return { ok: true, merged: acc.concat(added), added: added.length, overlap: k };
+    return { ok: true, merged: acc.concat(win.slice(overlap)), added: win.length - overlap, overlap };
   }
 
   function sameSequence(a, b) {
@@ -771,16 +676,12 @@
   }
 
   function findScroller(doc) {
-    let scroller = doc.scrollingElement || doc.documentElement;
-    let bestHeight = scroller ? scroller.scrollHeight || 0 : 0;
-    const containers = safeQueryAll(doc, "main, [class*='scroll'], [class*='overflow-y-auto'], [style*='overflow']");
-    for (const c of containers) {
-      if ((c.scrollHeight || 0) > (c.clientHeight || 0) + 120 && (c.scrollHeight || 0) > bestHeight * 0.4) {
-        scroller = c;
-        bestHeight = c.scrollHeight;
-      }
+    const marker = safeQuery(doc, ".ds-virtual-list-visible-items") || safeQueryAll(doc, TURN + ", " + FRAGMENT).find(visibleNode);
+    for (let el = marker; el; el = el.parentElement) {
+      if (el.clientHeight > 0 && el.scrollHeight > el.clientHeight + 2 &&
+          /^(auto|scroll|overlay)$/.test(doc.defaultView?.getComputedStyle(el).overflowY || "")) return el;
     }
-    return scroller;
+    return doc.scrollingElement || doc.documentElement;
   }
 
   function sleep(ms) {
@@ -796,37 +697,37 @@
    */
   async function scrollCollectMessages(doc, win, options) {
     const opts = options || {};
-    const settleMs = typeof opts.settleMs === "number" ? opts.settleMs : 220;
-    const maxSteps = typeof opts.maxSteps === "number" ? opts.maxSteps : 400;
+    const settleMs = typeof opts.settleMs === "number" ? opts.settleMs : 75;
+    const maxSteps = typeof opts.maxSteps === "number" ? opts.maxSteps : 1200;
     const maxTopTries = typeof opts.maxTopTries === "number" ? opts.maxTopTries : 8;
     const read = typeof opts.extract === "function" ? opts.extract : (d) => extractConversation(d, opts);
 
     const first = read(doc);
-    const base = first.completeness ? first.completeness.status : "not_found";
-    if (base === "unsupported") return first;
-
-    const scroller = opts.scroller || (win && doc && typeof doc.querySelectorAll === "function" ? findScroller(doc) : null);
-    const scrollable = Boolean(
-      scroller && (scroller.scrollHeight || 0) > (scroller.clientHeight || 0) + 2
-    );
-
-    if (!scrollable) {
+    const startingPage = doc?.location?.href?.split("#")[0];
+    const checkSource = () => {
+      if (opts.signal?.aborted) throw new Error("本次读取已取消");
+      if (startingPage && doc.location.href.split("#")[0] !== startingPage) throw new Error("对话页面已切换，请重新读取");
+    };
+    if (first.completeness.status === "unsupported") return first;
+    const scroller = opts.scroller || findScroller(doc);
+    const reasons = [];
+    function note(reason) { if (!reasons.includes(reason)) reasons.push(reason); }
+    function checkSnapshot(snap) {
+      if (snap.completeness.status === "partial") snap.completeness.reasons.forEach(note);
+    }
+    checkSnapshot(first);
+    if (!scroller || scroller.scrollHeight <= scroller.clientHeight + 2) {
       if (!first.messages.length) return first;
-      return {
-        ...first,
-        completeness: {
-          status: "complete",
-          method: "single_snapshot",
-          reasons: [],
-          reachedTop: true,
-          reachedBottom: true,
-          windows: 1,
-          extractorVersion: EXTRACTOR_VERSION
-        }
-      };
+      await sleep(settleMs);
+      checkSource();
+      const last = read(doc);
+      checkSnapshot(last);
+      if (!sameSequence(first.messages, last.messages)) note("回复仍在变化，请等生成结束后重新读取");
+      if (!last.messages.length) return last;
+      return { ...last, completeness: { status: reasons.length ? "partial" : "complete", method: "single_snapshot",
+        reasons, reachedTop: true, reachedBottom: true, windows: 1, extractorVersion: EXTRACTOR_VERSION } };
     }
 
-    const reasons = [];
     const originalTop = scroller.scrollTop || 0;
     let acc = [];
     let windows = 0;
@@ -834,14 +735,18 @@
     let reachedBottom = false;
     let stoppedEarly = false;
     let prevWindow = null;
+    let previousPosition = null;
     const stableRead = async () => {
+      checkSource();
       let last = read(doc);
       for (let i = 0; i < 2; i += 1) {
         await sleep(settleMs > 0 ? Math.max(40, Math.floor(settleMs / 2)) : 0);
+        checkSource();
         const again = read(doc);
         if (sameSequence(again.messages, last.messages)) return again;
         last = again;
       }
+      note("同一屏的回复持续变化，未能核实稳定内容");
       return last;
     };
 
@@ -849,6 +754,7 @@
       // 1) Go to the top and wait until older history stops loading.
       let prevHeight = -1;
       for (let t = 0; t < maxTopTries; t += 1) {
+        checkSource();
         scroller.scrollTop = 0;
         await sleep(settleMs);
         const h = scroller.scrollHeight || 0;
@@ -861,13 +767,30 @@
       if (!reachedTop) reasons.push("顶部仍在加载更早的消息，无法确认已到对话开头");
 
       // 2) Walk down one viewport at a time.
-      const step = Math.max(200, Math.floor((scroller.clientHeight || 600) * 0.7));
+      const viewport = scroller.clientHeight || 600;
+      const regularStep = Math.max(1, Math.floor(viewport * 0.7));
       let steps = 0;
       while (steps < maxSteps) {
         const snap = await stableRead();
+        checkSnapshot(snap);
+        if (!snap.messages.length) {
+          note("校验时出现没有消息的一屏，无法确认连续性");
+          stoppedEarly = true;
+          break;
+        }
         windows += 1;
         // Identical consecutive windows carry no new information (e.g. the page renders everything).
-        const res = prevWindow && sameSequence(snap.messages, prevWindow)
+        const anchor = snap.messages[0]?.anchor;
+        const position = anchor?.getBoundingClientRect ? anchor.getBoundingClientRect().top + scroller.scrollTop : null;
+        const unchanged = prevWindow && sameSequence(snap.messages, prevWindow);
+        if (unchanged && !snap.messages[0].rowKey && position !== null && previousPosition !== null &&
+            Math.abs(position - previousPosition) > 2) {
+          note("不同位置出现整屏相同文字，无法唯一确定消息位置");
+          stoppedEarly = true;
+          break;
+        }
+        previousPosition = position;
+        const res = unchanged
           ? { ok: true, merged: acc, added: 0, overlap: snap.messages.length }
           : stitchWindow(acc, snap.messages);
         prevWindow = snap.messages;
@@ -881,13 +804,25 @@
           break;
         }
         acc = res.merged;
+        if (opts.onProgress && (windows === 1 || windows % 5 === 0)) opts.onProgress(acc.length);
         const top = scroller.scrollTop || 0;
         const atBottom = top + (scroller.clientHeight || 0) >= (scroller.scrollHeight || 0) - 2;
         if (atBottom) {
-          reachedBottom = true;
-          break;
+          await sleep(settleMs);
+          checkSource();
+          const end = read(doc);
+          checkSnapshot(end);
+          if (!sameSequence(snap.messages, end.messages)) note("末屏内容仍在变化，未能确认最后一条回复");
+          if ((scroller.scrollTop || 0) + viewport >= scroller.scrollHeight - 2) {
+            reachedBottom = true;
+            break;
+          }
         }
-        scroller.scrollTop = top + step;
+        // A keyed, overscanned window can advance farther while keeping its last row in view.
+        const last = snap.messages[snap.messages.length - 1];
+        const edge = last?.rowKey && last.anchor?.getBoundingClientRect && scroller.getBoundingClientRect ?
+          last.anchor.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top - viewport * 0.6 : 0;
+        scroller.scrollTop = top + Math.max(regularStep, Math.min(viewport * 5, edge));
         await sleep(settleMs);
         if ((scroller.scrollTop || 0) <= top) {
           // Could not move further although not at the bottom.
@@ -900,17 +835,21 @@
         reasons.push(`滚动达到 ${maxSteps} 屏上限，未读到对话末尾`);
       }
     } finally {
-      scroller.scrollTop = originalTop;
+      if (!startingPage || doc.location.href.split("#")[0] === startingPage) scroller.scrollTop = originalTop;
     }
 
     // Prefer the plain snapshot when the page renders everything at once and both reads agree.
-    let messages = acc;
+    checkSource();
+    let messages = acc.length ? acc : first.messages;
     let method = "scroll_stitch";
     if (sameSequence(acc, first.messages)) {
       messages = first.messages;
       method = "single_snapshot_verified";
-    } else if (acc.length < first.messages.length && reachedBottom && !stoppedEarly) {
-      reasons.push("滚动拼接得到的消息少于页面初始读取，结果不一致");
+    } else if (first.messages.length && reachedBottom && !stoppedEarly) {
+      const firstKey = messageKey(first.messages[0]);
+      const included = acc.some((msg, i) => messageKey(msg) === firstKey &&
+        first.messages.every((original, k) => acc[i + k] && messageKey(acc[i + k]) === messageKey(original)));
+      if (!included) note("初次读到的消息与滚动结果无法对齐，尚未确认完整");
     }
 
     if (!messages.length) {
@@ -940,11 +879,14 @@
 
     return {
       ...first,
+      title: titleFromMessages(cleanTitle(opts.title || doc.title, first.platform), finalMessages),
       messages: finalMessages,
       stats: {
         ...first.stats,
         messageCount: finalMessages.length,
-        reasoningCount: finalMessages.filter((m) => Boolean(m.reasoning)).length
+        reasoningCount: finalMessages.filter((m) => Boolean(m.reasoning)).length,
+        formulaCount: messages.reduce((sum, m) => sum + (m.formulaCount || 0), 0),
+        codeBlockCount: messages.reduce((sum, m) => sum + (m.codeBlockCount || 0), 0)
       },
       completeness: {
         status,

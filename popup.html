@@ -12,7 +12,7 @@
       <div class="brand">
         <img src="icons/icon48.png" alt="ChatVault" class="brand-icon" width="28" height="28" />
         <div>
-          <h1 class="brand-title">ChatVault <span class="brand-tag">v1.1</span></h1>
+          <h1 class="brand-title">ChatVault <span class="brand-tag">v1.2.0</span></h1>
           <p class="brand-sub">DeepSeek 对话导出 Markdown</p>
         </div>
       </div>
@@ -43,12 +43,12 @@
     </section>
 
     <section class="cta-panel">
-      <button type="button" id="btnExportMd" class="btn btn-primary btn-cta">
+      <button type="button" id="btnExportMd" class="btn btn-primary btn-cta" disabled>
         一键导出 Markdown
       </button>
       <div class="secondary-grid">
-        <button type="button" id="btnCopyMd" class="btn btn-ghost">复制 Markdown</button>
-        <button type="button" id="btnExportJson" class="btn btn-ghost">导出 JSON</button>
+        <button type="button" id="btnCopyMd" class="btn btn-ghost" disabled>复制 Markdown</button>
+        <button type="button" id="btnExportJson" class="btn btn-ghost" disabled>导出 JSON</button>
       </div>
     </section>
 
@@ -82,9 +82,10 @@
         <h2>Markdown 预览</h2>
         <div class="preview-actions">
           <button type="button" id="btnRefreshPage" class="btn btn-xs btn-ghost">重新读取</button>
-          <button type="button" id="btnLoadSample" class="btn btn-xs btn-secondary">载入示例</button>
+          <button type="button" id="btnLoadSample" class="btn btn-xs btn-secondary" aria-controls="samplePreview" aria-expanded="false">查看示例</button>
         </div>
       </div>
+      <pre id="samplePreview" class="md-preview" aria-label="内置示例，仅供预览" hidden></pre>
       <pre id="markdownPreview" class="md-preview">正在读取当前标签页中的 DeepSeek 对话...</pre>
     </section>
 
@@ -122,7 +123,7 @@
   </div>
 
   <script src="src/samples/builtin_sample.js"></script>
-  <script src="src/extractor/chat_extractor.js"></script>
+  <script src="src/formatter/markdown_text.js"></script>
   <script src="src/formatter/markdown_exporter.js"></script>
   <script src="popup.js"></script>
 </body>
