@@ -1,107 +1,11 @@
-<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ChatVault — DeepSeek 对话导出 Markdown</title>
-  <link rel="stylesheet" href="style.css" />
-</head>
-<body>
-  <header class="hero">
-    <div class="container hero-inner">
-      <div class="badge-row">
-        <span class="pill pill-emerald">Manifest V3</span>
-        <span class="pill pill-blue">本地运行 · 不上传数据</span>
-        <span class="pill pill-amber">只支持 DeepSeek</span>
-      </div>
-      <h1>ChatVault</h1>
-      <p class="subtitle">
-        把 DeepSeek 对话导出为 Markdown / JSON，保留思考过程、公式和代码块。<br />
-        导出前显示来源、条数和首末消息。遇到缺口或正在生成的回复，文件会标出已读取的范围。
-      </p>
-      <div class="hero-actions">
-        <a
-          class="btn btn-primary"
-          href="https://github.com/z121245017-ai/chatvault-extension/releases"
-        >
-          查看公开发行版本
-        </a>
-        <a class="btn btn-secondary" href="#demo">在线交互演示</a>
-        <a class="btn btn-ghost" href="privacy.html">隐私承诺 (Privacy)</a>
-      </div>
-    </div>
-  </header>
-
-  <main class="container">
-    <section class="grid-features">
-      <article class="feature-card">
-        <h3>DeepSeek &lt;think&gt; 原生折叠</h3>
-        <p>自动识别思考过程，导出为 <code>&lt;details&gt;&lt;summary&gt;Reasoning&lt;/summary&gt;</code>，支持一键保留或剥离。</p>
-      </article>
-      <article class="feature-card">
-        <h3>KaTeX / MathJax LaTeX 还原</h3>
-        <p>直接读取 <code>&lt;annotation encoding="application/x-tex"&gt;</code>，完整保留 <code>$...$</code> 与 <code>$$...$$</code> 源码。</p>
-      </article>
-      <article class="feature-card">
-        <h3>读到哪儿，就承诺到哪儿</h3>
-        <p>从顶部逐屏核对到底部才标「完整」；内容相同的消息按原顺序保留。代码块保留语言标记。</p>
-      </article>
-      <article class="feature-card">
-        <h3>文件自带导出范围</h3>
-        <p>文件头信息（YAML）和文末记录状态、条数与导出时间，文件离开插件也能辨认是否完整。</p>
-      </article>
-    </section>
-
-    <section id="demo" class="demo-section">
-      <div class="demo-head">
-        <div>
-          <h2>离线格式化交互演示 (Live Local Demo)</h2>
-          <p>切换开关，查看文件头和思考过程如何出现在同一份 Markdown 里。</p>
-        </div>
-        <div class="demo-controls">
-
-          <label class="check-label"><input type="checkbox" id="demoFrontmatter" checked /> YAML Frontmatter</label>
-          <label class="check-label"><input type="checkbox" id="demoReasoning" checked /> Include Reasoning</label>
-        </div>
-      </div>
-
-      <div class="demo-grid">
-        <div class="demo-pane">
-          <div class="pane-title">模拟原始 DOM 片段 (Input HTML)</div>
-          <pre id="demoInputHtml" class="code-box"></pre>
-        </div>
-        <div class="demo-pane">
-          <div class="pane-title">
-            <span>导出的 Markdown</span>
-            <button type="button" id="demoDownloadMd" class="btn btn-xs btn-primary">下载 .md 示例</button>
-          </div>
-          <pre id="demoOutputMd" class="code-box"></pre>
-        </div>
-      </div>
-    </section>
-
-    <section class="coffee-section">
-      <div class="coffee-copy">
-        <span class="pill pill-emerald">SUPPORT / 支持维护</span>
-        <h2>免费、开源、零水印 —— 请作者喝杯咖啡 ☕</h2>
-        <p>
-          ChatVault 承诺永久免费、无登录墙、无外部追踪请求。如果这款扩展帮你省下了整理笔记与公式的时间，欢迎微信扫码请作者喝杯咖啡！
-        </p>
-      </div>
-      <div class="coffee-card-wrap">
-        <img src="assets/wechat-coffee-light.png" alt="若言(*帆) 微信赞赏码" class="coffee-qr" />
-      </div>
-    </section>
-  </main>
-
-  <footer class="footer">
-    <div class="container">
-      <span>ChatVault v1.2.1 · 100% Local-First · MIT License</span>
-      <a href="privacy.html">Privacy Policy</a>
-    </div>
-  </footer>
-
-  <script src="assets/demo-runtime.js"></script>
-  <script src="app.js"></script>
-</body>
-</html>
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="粘贴 AI 回复，在本机排好公式、表格与代码，免费不限次导出可编辑 Word。"><meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"><title>ChatVault · 把回答，排成文档</title><link rel="stylesheet" href="assets/temml.css"><link rel="stylesheet" href="style.css"></head>
+<body data-mobile-view="preview">
+<header class="toolbar"><a class="wordmark" href="index.html" aria-label="ChatVault 工作台">ChatVault<span class="brand-mark">/</span></a><label class="template-select"><span class="sr-only">文档版式</span><select id="template"><option value="standard">清雅标准 · 免费</option><option value="thesis">学位论文 · Pro</option><option value="business">职场汇报 · Pro</option><option value="official">规范公文 · Pro</option><option value="lecture">理工讲义 · Pro</option></select></label><div class="precision-count"><span id="scopeCount">仅含粘贴内容</span><strong id="formulaCount">00 公式</strong></div><button id="exportWord" class="primary">导出可编辑 Word</button></header>
+<div class="mobile-tabs"><button data-mobile-tab="source" aria-pressed="false">编辑原稿</button><button data-mobile-tab="preview" aria-pressed="true">纸面预览</button></div>
+<main class="workspace">
+<section class="source-panel" aria-label="原始 AI 回复"><div class="panel-heading"><h1>把回答，排成文档。</h1><p>公式能接着改，思路也能接着写。</p></div><div class="sample-row"><span>试一份</span><div id="samples"></div></div><div class="source-meta"><span id="sampleLabel">内置排版样例 · 多元微积分</span><span id="wordCount">0 字</span></div><label for="source" class="sr-only">粘贴 AI 回复或 Markdown 原文</label><textarea id="source" spellcheck="false" placeholder="把 AI 回复粘贴到这里。&#10;公式、表格、代码会在右侧排好。"></textarea><div class="source-actions"><span id="sourcePosition">点纸面公式，可定位原稿</span><button id="restoreDraft" disabled>返回原稿</button><button id="clearSource">清空</button></div><div class="cleanup"><div class="cleanup-heading"><strong>少一点客套，多一点正文</strong><span>Pro</span></div><label><input id="clean" type="checkbox">去掉 AI 客套话</label><label><input id="citations" type="checkbox">去掉引用角标</label><label><input id="diagrams" type="checkbox">流程图转高清图片</label><label><input id="reasoning" type="checkbox" checked>保留思考批注</label><div id="diffPulse" class="diff-pulse" aria-live="polite" hidden></div><div id="cleanMeter" class="clean-meter">已净减 0 字</div></div><div class="source-bottom"><button id="exportMd">导出 Markdown</button><button id="exportJson">JSON</button><button data-open-license data-license-state>激活 Pro</button></div></section>
+<section class="preview-panel" aria-label="A4 纸面预览"><div class="preview-heading"><span>纸面预览</span><span id="templateNote">免费不限次 · 不登录 · 无水印</span></div><div id="previewStage" class="preview-stage"><div id="paperStack"></div></div><div class="preview-bottom"><span id="pageCount">1 页预览</span><span>字体取自本机，最终分页以 Word 为准</span></div></section>
+</main><div class="work-status"><span id="workStatus" role="status">断网也能转，论文和对话不上传云端。</span><div><button id="saveOffline">保存离线版</button><a href="benchmark.html">公式实测</a><a href="privacy.html">隐私说明</a></div></div><ul id="warnings" class="warnings" hidden></ul>
+<dialog id="licenseDialog"><form method="dialog"><div class="dialog-heading"><h2>为专业排版激活 Pro</h2><button id="closeLicense" type="button" aria-label="关闭激活窗口">关闭</button></div><p id="licenseMessage">清雅标准版永久免费，全部公式可编辑。Pro 增加四套版式和整理工具。</p><label for="licenseInput">粘贴完整激活码</label><textarea id="licenseInput" rows="4" autocomplete="off" spellcheck="false"></textarea><button id="activateLicense" type="button" class="primary">离线验证并激活</button><p class="dialog-note">不需要登录，不上传原稿。购买渠道尚未接入，此处仅接受已签发的激活码。</p></form></dialog>
+<script defer src="assets/engine.js"></script><script defer src="assets/workbench.js"></script></body></html>
