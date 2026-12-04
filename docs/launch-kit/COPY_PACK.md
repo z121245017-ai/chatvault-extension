@@ -5,9 +5,9 @@
 ## 发布时统一口径
 
 - 免费功能：不限次数导出清雅标准版 Word、Markdown 和 JSON；标准版包含可编辑公式、表格和代码块，不登录、无水印。
-- 扩展读取范围：DeepSeek 保留滚动完整度校验；ChatGPT、Kimi、豆包按需读取当前页面，未核实的历史不标完整。
+- 扩展读取范围：DeepSeek 保留滚动完整度校验；ChatGPT、Kimi、豆包、腾讯元宝、通义千问、Claude 和 Gemini 按需读取当前页面，未核实的历史不标完整。
 - 工作台：粘贴内容后在本机排版。在线版首次打开需要加载本站文件；保存完整离线版后可断网打开。窄屏检查不等于所有手机浏览器已完成实机验收。
-- Pro：四套版式、清理客套话和引用角标、本地绘制流程图、选择部分对话合并导出。四套版式可以先试排，下载 Pro 成品需要有效激活码。购买渠道尚未接入，不标价格、不放无效付款链接。
+- Pro：四套版式、清理客套话和引用角标、本地绘制流程图、选择部分对话合并导出。四套版式可以先试排，下载 Pro 成品需要有效激活码。一次买断，下单取得激活码后可在本机离线激活。
 - 实测：120 个本地案例通过，分别包含 111 个可编辑公式案例、3 个异常保留原文案例、6 个金额或代码原样保留案例。111 个案例中共有 112 处原生公式。2000 题扩展题库仅生成请求计划，未调用 API，不写成“2000 题全部通过”。
 - 应用兼容性：当前已检查生成文件的结构，Word / WPS 的打开、编辑和另存回执尚未齐备。论文和公文版式是排版起点，交稿前仍须核对院校、单位的具体模板与字体。
 
@@ -25,13 +25,13 @@
 
 这次有两个入口。Chrome 扩展可以直接读取对话；网页工作台适合不方便装扩展的电脑，也做了窄屏布局。工作台加载完成后，排版在当前设备上完成。把完整离线版存下来，断网也能打开。
 
-我比较在意的是“到底存下了多少”。DeepSeek 长对话仍会从顶部逐屏核对到末尾，只有连续对得上才显示完整。中途有缺口，就把已读范围和原因写进文件。ChatGPT、Kimi、豆包先支持当前页面已加载的范围，不把尚未核实的历史一起算进去。
+我比较在意的是“到底存下了多少”。DeepSeek 长对话仍会从顶部逐屏核对到末尾，只有连续对得上才显示完整。中途有缺口，就把已读范围和原因写进文件。ChatGPT、Kimi、豆包、腾讯元宝、通义千问、Claude 和 Gemini 先支持当前页面已加载的范围，不把尚未核实的历史一起算进去。
 
 公式也按同样的原则处理：能转换的保留为可编辑公式；遇到无法可靠处理的写法，保留原文并提示。金额里的 `$100`、`$50-$80`，以及代码示例里的美元符号，都单独做了反例。
 
 本地套件目前是 120 个案例，111 个包含可编辑公式，3 个检查异常公式保留，6 个检查金额和代码原样保留。这 120 份实际文件都完成了结构检查。Word 和 WPS 各版本的打开、编辑体验还在补验，暂不承诺所有环境一致。
 
-标准版包含公式、表格和代码，不会导两次就收钱。Pro 增加学位论文、职场汇报、规范公文、理工讲义四种版式，以及去客套话、流程图和选取对话等工具。可以先看版式；购买渠道还没接上，目前只接受已签发的激活码。
+标准版包含公式、表格和代码，不会导两次就收钱。Pro 增加学位论文、职场汇报、规范公文、理工讲义四种版式，以及去客套话、流程图和选取对话等工具。可以先试排，买断后粘贴离线激活码，本机永久生效。
 
 如果你也经常把 AI 回复整理给同事或导师，欢迎用不含私人信息的最小样例交流：哪一种公式或表格最容易在复制后出问题？
 
@@ -89,7 +89,7 @@ Pro 把排版选择分成四种用途：学位论文强调中文正文、英文�
 
 去客套话和角标的开关会展示被移除的内容，原始输入仍保留。流程图在本机绘制后放进 Word；公式则继续保留为公式。两者用途不同，不能把流程图图片算进“可编辑公式”的数量。
 
-当前候选版还没有接通购买渠道。标准版可以继续使用，Pro 仅接受已签发的离线激活码。完整发布前，我会把浏览器、实际下载文件和跨编辑器检查分别记录，避免用一张好看的预览图代替文件验收。
+清雅标准版免费不限次。Pro 一次买断，下单后凭离线激活码在本机启用。完整发布前，我会把浏览器、实际下载文件和跨编辑器检查分别记录，避免用一张好看的预览图代替文件验收。
 
 如果你正要整理一份正式材料，可以先拿其中最复杂的一页试转：核对首尾内容，改一个分母或下标，保存后重新打开，再决定是否把整篇交给它处理。
 
@@ -115,7 +115,7 @@ There is also a paste-in browser workbench. Formatting runs on the device, and a
 
 The local suite contains 120 cases: 111 with editable equations, 3 malformed-input fallbacks, and 6 money/code preservation cases. All generated files passed the structural checks. Actual Word/WPS editing checks are still being completed, so this is not a claim of universal compatibility.
 
-I’d appreciate small, non-private examples of formulas or conversation structures that fail in your current export workflow. This is a candidate build; no purchase link is available yet.
+I’d appreciate small, non-private examples of formulas or conversation structures that fail in your current export workflow. Pro is a one-time purchase activated locally with a signed offline code.
 
 ## Reddit · r/LaTeX
 
